@@ -57,6 +57,8 @@ def answer(page, wrong=False):
             page.click('.qd-neck [data-p="3:%s"]' % ans[0].split(':')[1])
         for p in ans:
             page.click('.qd-neck [data-p="%s"]' % p)
+    elif t == 'pick':
+        page.click(('.qd-opts button:not([data-a="%s"])' if wrong else '.qd-opts [data-a="%s"]') % ans)
     elif t == 'home':
         page.click('.qd-opts [data-i="%d"]' % ((ans + 1) % 4 if wrong else ans))
         page.click('.qd-ok')
@@ -145,6 +147,19 @@ def main():
         assert page.evaluate("QD.cur.id").startswith('s:2a:')
         page.click('text=‹ Sair')
 
+        # Cores de acorde: todos os níveis e o modo com baixo.
+        for lv in range(page.evaluate("QD.mods.cores.levels.length")):
+            page.evaluate("QD.D.setPf({ cl: %d }); QD.home();" % lv)
+            page.click('.qd-mod:nth-of-type(4) .qd-mod-b button:first-child')
+            assert page.evaluate("document.querySelector('.qd-sel').value") == str(lv)
+            run_until_done(page)
+            page.click('text=Voltar')
+        ids = set(e[1].split(':')[1] for e in page.evaluate("BS.S.data.quad.log") if e[1].startswith('c:'))
+        assert ids == {'1', '2', '3', '4'}, ids
+        page.click('.qd-mod:nth-of-type(4) .qd-mod-b button:last-child')
+        assert run_until_done(page) == {'rate': 5}
+        page.click('text=Voltar')
+
         # Módulos avulsos nos dois modos.
         for i in (1, 2):
             for j in ('first-child', 'last-child'):
@@ -180,7 +195,7 @@ def main():
 
         # Áudio: render fora do tempo real, sem valores inválidos e com som.
         audio = page.evaluate("""(async () => { const out = {}; const T = QD.T, A = QD.A; const real = { ctx: BS.TA.ctx, master: BS.TA.master };
-          const specs = { seq: A.seq(T.KBY.E, [6,4,1,5], { bass: true }), cad: A.cadence(T.KBY.Bb, [4,5], { bass: false }), one: A.one(7) };
+          const specs = { blk: { bpm: 66, beats: 4, chords: [{ at: 0, dur: 2, v: A.block(0, 'M7') }, { at: 2, dur: 2, v: A.block(0, 'A') }], drums: false, bass: 0 }, seq: A.seq(T.KBY.E, [6,4,1,5], { bass: true }), cad: A.cadence(T.KBY.Bb, [4,5], { bass: false }), one: A.one(7) };
           for (const name of Object.keys(specs)) { const sp = specs[name]; const spb = 60 / sp.bpm; const off = new OfflineAudioContext(1, Math.ceil(44100 * (sp.beats * spb + 1.5)), 44100);
             const bus = off.createGain(); bus.connect(off.destination); const bb = off.createGain(); bb.gain.value = sp.bass ? 1 : 0; bb.connect(bus);
             BS.TA.ctx = off; A.sched(sp, 0.05, spb, { bus, bbus: bb, timers: [], stopped: false });

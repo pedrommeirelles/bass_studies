@@ -67,6 +67,10 @@ nav.tabs .seg { grid-template-columns:repeat(7,1fr); }
 .qd-fb.ok { background:var(--ok-soft); }
 .qd-fb.bad { background:var(--bad-soft); }
 .qd-opts { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
+.qd-opts.n2 { grid-template-columns:repeat(2,1fr); }
+.qd-opts.n3 { grid-template-columns:repeat(3,1fr); }
+.qd-opts.n5 { grid-template-columns:repeat(5,1fr); }
+.qd-opts.n5 .qd-opt { padding-inline:4px; }
 .qd-opt { min-height:52px; font-size:1.02rem; }
 .qd-opt.sel { border-color:var(--accent); background:var(--accent-soft); }
 .qd-out { align-self:center; }

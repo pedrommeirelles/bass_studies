@@ -119,12 +119,14 @@ function setPf(patch){ mut(q => { q.pf = Object.assign({}, q.pf, patch, { t: Dat
 QD.D = { get: qd, mut, grade, rate, queue, dayN, entries, acc, passed, dueCount, setPf, IV };
 
 /* ===================== Áudio ===================== */
-// Chord events: { at, dur (beats), pc, q, b (bass pc), nb (no bass), one (single MIDI note) }.
+// Chord events: { at, dur (beats), pc, q, b (bass pc), nb (no bass), one (single MIDI note), v (explicit MIDI notes) }.
 const QI = { M:[0,4,7], m:[0,3,7], d:[0,3,6], A:[0,4,8], M7:[0,4,7,11], m7:[0,3,7,10], '7':[0,4,7,10], '6':[0,4,7,9], d7:[0,3,6,9], h7:[0,3,6,10] };
 function band(pc, lo){ return lo + mod(pc - lo, 12); }
 // Each pitch class keeps a fixed register, so common tones stay put and the root is not always the lowest key.
 function voice(rootPc, q){ return QI[q].map(i => band(rootPc + i, 55)).sort((a, b) => a - b); }
 function bassM(pc){ return band(pc, 31); }
+// Root position, close: the colour of a chord is easier to hear than in the spread voicing.
+function block(pc, q, lo){ const r = band(pc, lo || 48); return QI[q].map(i => r + i); }
 function vBass(ctx, t, m, dur, vel, bus){
   const X = B(), f = X.mtof(m);
   const g = ctx.createGain(); X.taEnv(g.gain, t, vel, dur, 0.3, 0.6, 0.08);
@@ -153,6 +155,7 @@ function sched(sp, ts, spb, p){
       if (sp.comp !== false && c.dur >= 4) for (let k = 2; k < c.dur; k += 2) v.forEach(m => X.taKeys(t + k * spb, m, 0.9 * spb, 0.04, p.bus));
       if (!c.nb){ const bm = bassM(c.b != null ? c.b : c.pc); for (let k = 0; k < c.dur; k += 2) vBass(ctx, t + k * spb, bm, Math.min(1.7, c.dur - k) * spb, k ? 0.2 : 0.26, p.bbus); }
     }
+    if (c.v) c.v.forEach(m => X.taKeys(t, m, Math.max(0.3, len - 0.06), 0.09, p.bus));
     if (c.one != null) X.taKeys(t, c.one, Math.max(0.3, len - 0.05), 0.16, p.bus);
     if (p.onChord) p.timers.push(setTimeout(() => { if (!p.stopped) p.onChord(c); }, Math.max(0, (t - ctx.currentTime) * 1000)));
   });
@@ -199,7 +202,7 @@ function cadence(k, then, o){
   return { bpm: o.bpm || 80, beats: at, chords, drums:false, bass:1, comp:false, count:false };
 }
 function one(pc, o){ o = o || {}; return { bpm:60, beats: o.beats || 2, chords:[{ at:0, dur: o.beats || 2, one: band(pc, o.lo || 48) }], drums:false, bass:0, count:false }; }
-QD.A = { play, stop, sched, seq, cadence, one, voice, bassM, setBass, playing: () => !!AU.cur };
+QD.A = { play, stop, sched, seq, cadence, one, voice, block, bassM, setBass, playing: () => !!AU.cur };
 
 /* ===================== Componentes ===================== */
 function el(tag, cls, html){ const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }

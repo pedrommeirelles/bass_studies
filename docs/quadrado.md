@@ -22,9 +22,9 @@ Como a aba Quadrado está construída e o que falta construir. Os ganchos em `in
 | 5 | Dentro ou fora (saídas do quadrado) | `quadrado/m-saidas.js` | a fazer |
 | 6 | Forma e previsão | `quadrado/m-forma.js` | a fazer |
 | 7 | Músicas (maratona e músicas reais) | `quadrado/m-musicas.js`, `quadrado/songs.js` | a fazer |
-| 8 | Cores de acorde (tema da próxima aula) | `quadrado/m-cores.js` | a fazer |
+| 8 | Cores de acorde (tema da próxima aula) | `quadrado/m-cores.js` | pronto (falta a matriz de confusão por cor no painel) |
 
-Ordem sugerida: 8 (pequeno e útil para a próxima aula), 4, 5, 6, 7. Atualize esta tabela ao terminar cada um.
+Ordem sugerida para o que falta: 4, 5, 6, 7. Atualize esta tabela ao terminar cada um.
 
 ## 3. Arquitetura
 
@@ -40,7 +40,7 @@ Ordem sugerida: 8 (pequeno e útil para a próxima aula), 4, 5, 6, 7. Atualize e
 
 **Dados, `QD.D`:** `get()` (ramo `quad`), `mut(fn)`, `grade(id, ok, ms, resposta, keep)` (move o item de caixa e grava no registro; com `keep` só grava no registro), `rate(id, r)` (avaliação com um toque, 1 a 3), `queue(ids, n, maxNovos)` (vencidos primeiro, depois até 3 novos, depois os mais fracos), `acc(prefixo, últimas)`, `passed(prefixo, mín)` (dois dias diferentes com 90% ou mais), `entries(prefixo)`, `dueCount()`, `setPf(patch)`, `dayN(ts)`.
 
-**Áudio, `QD.A`:** `play(sp, { onChord, onEnd })`, `stop()`, `setBass(liga)` (liga e desliga o baixo durante o loop), `seq(k, graus, { bass, times, loop, bpm, per, drums, count })`, `cadence(k, depois, { bass })` (1 4 5 1 e os acordes da pergunta), `one(pc)` (nota solta), `voice(pc, q)`, `bassM(pc)`, `sched` (usado nos testes). Formato de `sp`: `{ bpm, beats, chords, drums, bass, loop, times, count, comp }`. Cada acorde: `{ at, dur, pc, q, b, nb, one }`, com `at` e `dur` em tempos, `q` entre `M m d A M7 m7 7 6 d7 h7`, `b` para baixo diferente da fundamental (inversões), `nb` para calar o baixo só naquele acorde.
+**Áudio, `QD.A`:** `play(sp, { onChord, onEnd })`, `stop()`, `setBass(liga)` (liga e desliga o baixo durante o loop), `seq(k, graus, { bass, times, loop, bpm, per, drums, count })`, `cadence(k, depois, { bass })` (1 4 5 1 e os acordes da pergunta), `one(pc)` (nota solta), `voice(pc, q)`, `block(pc, q)` (posição fundamental), `bassM(pc)`, `sched` (usado nos testes). Formato de `sp`: `{ bpm, beats, chords, drums, bass, loop, times, count, comp }`. Cada acorde: `{ at, dur, pc, q, b, nb, one, v }` (`v` é uma lista de notas MIDI tocadas como estão), com `at` e `dur` em tempos, `q` entre `M m d A M7 m7 7 6 d7 h7`, `b` para baixo diferente da fundamental (inversões), `nb` para calar o baixo só naquele acorde.
 
 **Componentes, `QD.U`:** `el`, `btn`, `pad(onPick)` (teclado de resposta em T, com `mark`, `clear`, `lock`), `notes(onPick)` (12 notas), `slots(rótulos)` (com `set(i, texto, classe)` e `now(i)`), `neck({ lo, hi, marks, onTap })` (braço com a corda Mi em cima), `shapeNeck(k, sid)`, `rate3(fn, rótulos)`, `fb(host, ok, html, próxima)` (correção e botão Próxima), `loop(host, n, mk, done)`, `playBtn(rótulo, fábrica, { onChord })`.
 
@@ -53,7 +53,7 @@ QD.reg({ id:'menor', n:'Tom menor', sub:'uma linha', free:{ sem:10, com:4 },
   status(){ return 'texto curto para a lista de módulos'; } });
 ```
 
-- Cada pergunta define `QD.cur = { id, type, ans }`. O teste de interface responde por esse gancho. Tipos já tratados em `tests/ui_test.py`: `study`, `sq`, `fn`, `rel`, `shape`, `home`, `fnN`, `rate`. Tipo novo exige um ramo novo na função `answer` do teste.
+- Cada pergunta define `QD.cur = { id, type, ans }`. O teste de interface responde por esse gancho. Tipos já tratados em `tests/ui_test.py`: `study`, `sq`, `fn`, `rel`, `shape`, `home`, `fnN`, `pick`, `rate`. Tipo novo exige um ramo novo na função `answer` do teste.
 - Sessões guiadas: `PLANS` em `core.js` (`sem` e `com`), lista de `[módulo, modo, quantidade]`. Ao entregar um módulo, decida se entra na sessão e ajuste as quantidades para manter 15 min sem baixo e 25 min com baixo.
 - O painel (`panel()` em `core.js`) lê itens e registro pelos prefixos da seção 5. Módulo novo pode ganhar uma linha ali.
 
@@ -66,7 +66,7 @@ QD.reg({ id:'menor', n:'Tom menor', sub:'uma linha', free:{ sem:10, com:4 },
 - `log`: `[ts, id, ok, ms, resposta]`, no máximo 3000 linhas.
 - `ses`: `{ ts, mode, min, res:[{ m, n, ok }], t }`. `dv`: dúvidas `{ ts, x, done, del, t }`. `pf`: preferências (`sl` nível escolhido em Sensações). `rz`: marca de zerar.
 - Mescla entre aparelhos (`QD.merge`): por item vale o `t` mais novo; registro e sessões são uniões.
-- **Prefixos em uso:** `d:sq:`, `d:fn:`, `d:rel:`, `dB:` (decorar); `h:TA:`, `h:TD:`, `h:TE:`, `hB:` (desenhos); `s:1:`, `s:2a:` ... `s:4b:`, `s:c` (sensações). Reservados: `n:` (menor), `x:` (saídas), `f:` (forma), `u:` (músicas), `c:` (cores).
+- **Prefixos em uso:** `d:sq:`, `d:fn:`, `d:rel:`, `dB:` (decorar); `h:TA:`, `h:TD:`, `h:TE:`, `hB:` (desenhos); `s:1:`, `s:2a:` ... `s:4b:`, `s:c` (sensações). `c:1:` a `c:4:`, `cB:` (cores). Reservados: `n:` (menor), `x:` (saídas), `f:` (forma), `u:` (músicas).
 
 ## 6. Convenções
 
