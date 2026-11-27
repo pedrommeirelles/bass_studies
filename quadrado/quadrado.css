@@ -52,6 +52,8 @@ nav.tabs .seg { grid-template-columns:repeat(7,1fr); }
 .qd-slot.ok { border-style:solid; border-color:var(--ok); background:var(--ok-soft); }
 .qd-slot.bad { border-style:solid; border-color:var(--bad); background:var(--bad-soft); }
 .qd-slot.now { outline:2px solid var(--accent); outline-offset:1px; }
+/* A bar that leaves the square. */
+.qd-slot.out { border-style:solid; border-color:var(--warn); background:var(--warn-soft); }
 
 .qd-neck { grid-auto-rows:var(--qd-cell,34px); }
 .qd-neck .fr, .qd-neck .lab { width:var(--qd-cell,34px); }
@@ -62,6 +64,8 @@ nav.tabs .seg { grid-template-columns:repeat(7,1fr); }
 .qd-neck .qd-m-s { background:var(--accent-soft); color:var(--fg); font-size:.95rem; }
 .qd-neck .qd-m-ok { background:var(--ok-soft); color:var(--ok); font-size:.95rem; box-shadow:inset 0 0 0 1px var(--ok); }
 .qd-neck .qd-miss { background:var(--bad-soft); }
+/* A root outside the square, drawn next to the shape. */
+.qd-neck .qd-m-x { background:var(--warn-soft); color:var(--fg); font-size:.85rem; box-shadow:inset 0 0 0 2px var(--warn); }
 
 .qd-rate { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
 .qd-rate .btn { padding:10px 6px; font-size:.9rem; }
@@ -80,6 +84,11 @@ nav.tabs .seg { grid-template-columns:repeat(7,1fr); }
 .qd-opt.sel { border-color:var(--accent); background:var(--accent-soft); }
 .btn.qd-opt2 { flex-direction:column; gap:2px; padding-block:8px; }
 .qd-opt2 small { display:block; font-weight:500; font-size:.78rem; opacity:.85; }
+/* Bar buttons of Dentro ou fora: the same four columns as the bars above, the first place is the home. */
+.qd-opts.qd-bars { width:100%; max-width:440px; margin-inline:auto; }
+.qd-bars .qd-home { display:flex; align-items:center; justify-content:center; }
+/* Four exits to choose from: long names wrap inside the button. */
+.qd-x4 .qd-opt { min-width:0; white-space:normal; line-height:1.15; padding-inline:6px; text-align:center; }
 .qd-out { align-self:center; }
 .qd-sqshow { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
 .qd-sqshow div { background:var(--surface-2); border-radius:10px; padding:8px 6px; text-align:center; display:flex; flex-direction:column; gap:2px; }

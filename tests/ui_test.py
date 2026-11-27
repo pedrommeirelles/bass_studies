@@ -1,6 +1,6 @@
 """Teste de interface da aba Quadrado em navegador sem janela.
 Rodar na raiz do repositório: python3 tests/ui_test.py   (precisa de playwright com chromium)
-Percorre as sessões, todos os níveis de ouvido, o tom menor, o painel, as dúvidas, as outras abas, o áudio e a mescla de dados."""
+Percorre as sessões, todos os níveis de ouvido, o tom menor, as saídas do quadrado, o painel, as dúvidas, as outras abas, o áudio e a mescla de dados."""
 import http.server, json, os, socketserver, sys, threading
 from playwright.sync_api import sync_playwright
 
@@ -115,18 +115,19 @@ def main():
         assert page.evaluate(fits), 'a tela inicial transborda no celular'
         # A lista segue a ordem do curso, não a ordem de carga dos arquivos.
         order = page.evaluate("Array.from(document.querySelectorAll('.qd-mod')).map(e => e.dataset.m)")
-        assert order == ['decorar', 'desenhos', 'sensacoes', 'menor', 'cores'], order
+        assert order == ['decorar', 'desenhos', 'sensacoes', 'menor', 'saidas', 'cores'], order
         shot(page, 'home')
 
-        # Sessão sem baixo: quatro blocos, respostas certas e erradas.
+        # Sessão sem baixo: cinco blocos, respostas certas e erradas.
         page.click('.qd-big:first-child')
         assert page.evaluate(fits), 'a pergunta transborda no celular'
         seen = run_until_done(page)
         assert seen.get('study') and seen.get('sq') and seen.get('shape') and seen.get('home') and seen.get('pick'), seen
         q = page.evaluate("JSON.parse(JSON.stringify(BS.S.data.quad))")
         assert len(q['log']) >= 28 and len(q['ses']) == 1 and q['ses'][0]['mode'] == 'sem', (len(q['log']), q['ses'])
-        assert [(x['m'], x['n']) for x in q['ses'][0]['res']] == [('decorar', 8), ('desenhos', 6), ('sensacoes', 10), ('menor', 4)], q['ses'][0]['res']
-        assert len([e for e in q['log'] if e[1].startswith('n:1:')]) == 4
+        assert [(x['m'], x['n']) for x in q['ses'][0]['res']] == [('decorar', 7), ('desenhos', 5), ('sensacoes', 10), ('menor', 3), ('saidas', 3)], q['ses'][0]['res']
+        assert len([e for e in q['log'] if e[1].startswith('n:1:')]) == 3
+        assert len([e for e in q['log'] if e[1].startswith('x:1:')]) == 3
         page.click('.qd-back')
 
         # O progresso sobrevive a recarregar a página e a aba volta aberta.
@@ -143,7 +144,7 @@ def main():
         page.click('.qd-back')
         st = page.evaluate("Object.keys(BS.S.data.quad.st)")
         assert any(k.startswith('dB:') for k in st) and any(k.startswith('hB:') for k in st) and 's:c' in st, st
-        assert len([k for k in st if k.startswith('nB:')]) == 3, st
+        assert len([k for k in st if k.startswith('nB:')]) == 2 and len([k for k in st if k.startswith('xB:')]) == 2, st
 
         # Todos os níveis de ouvido, um por rodada.
         levels = page.evaluate("QD.mods.sensacoes.levels.length")
@@ -203,6 +204,82 @@ def main():
         assert run_until_done(page) == {'rate': 4}
         page.click('.qd-back')
 
+        # Dentro ou fora: os quatro níveis, a correção com o compasso de fora, a comparação e o modo com baixo.
+        ab, cc, wb = page.evaluate("(() => { const S = QD.mods.saidas, f = (c) => S.exits.filter(x => (x.ly === 'C') === c).map(x => x.id); return [f(false), f(true), S.withBass.map(x => x.id)]; })()")
+        kinds = []
+        for lv in range(page.evaluate("QD.mods.saidas.levels.length")):
+            page.evaluate("QD.D.setPf({ xl: %d }); QD.home();" % lv)
+            page.click(MOD % ('saidas', 'first'))
+            assert page.evaluate("document.querySelector('.qd-sel').value") == str(lv)
+            assert page.evaluate("document.querySelectorAll('.qd-opts button').length") == [2, 3, 4, 4][lv]
+            assert page.evaluate("document.querySelectorAll('.qd-slot').length") == 4 and page.evaluate("document.querySelectorAll('.qd-play').length") == 1
+            if lv == 1:
+                # Os botões 2º, 3º e 4º ficam embaixo das casas de compasso de mesmo número.
+                cols = page.evaluate("""(() => { const x = e => Math.round(e.getBoundingClientRect().left), s = Array.from(document.querySelectorAll('.qd-slot')).map(x);
+                  return { slots: s, opts: Array.from(document.querySelectorAll('.qd-opts > *')).map(x), tags: Array.from(document.querySelectorAll('.qd-opts > *')).map(e => e.tagName + ':' + e.textContent) }; })()""")
+                assert cols['opts'] == cols['slots'] and cols['tags'] == ['DIV:casa', 'BUTTON:2º', 'BUTTON:3º', 'BUTTON:4º'], cols
+            assert page.evaluate(fits), 'dentro ou fora, nível %d transborda' % lv
+            shot(page, 'saidas-%d' % (lv + 1))
+            if lv == 0:
+                # A base começa sozinha e a casa do compasso que está tocando acende.
+                assert page.evaluate("document.querySelector('.qd-play').getAttribute('aria-pressed')") == 'true'
+                page.wait_for_selector('.qd-host .qd-slot.now', timeout=8000)
+            # A primeira pergunta de cada nível, respondida certo: o compasso de fora aparece marcado e dá para comparar com o quadrado.
+            cur = page.evaluate("({ id: QD.cur.id, ans: QD.cur.ans })")
+            page.click('.qd-opts [data-a="%s"]' % cur['ans'])
+            out = 0 if cur['id'] == 'x:1:in' else 2 if cur['id'] in ('x:4:s2', 'x:4:ped') else 1
+            assert page.evaluate("document.querySelectorAll('.qd-slot.out').length") == out, cur
+            assert page.evaluate("Array.from(document.querySelectorAll('.qd-slot b')).map(e => e.textContent)")[0] == '1'
+            assert page.evaluate("document.querySelectorAll('.qd-slot.on').length") == 4 - out
+            assert page.evaluate("document.querySelectorAll('.qd-play').length") == (2 if out else 1)
+            assert page.evaluate("document.querySelectorAll('.qd-opts .ok').length") == 1 and page.evaluate("document.querySelectorAll('.qd-opts .bad').length") == 0
+            text = page.inner_text('.qd-fb')
+            assert 'Certo.' in text and ' maior: ' in text and ('compasso' in text) == bool(out), text
+            assert page.evaluate(fits), 'a correção de dentro ou fora, nível %d, transborda' % lv
+            shot(page, 'saidas-%d-correcao' % (lv + 1))
+            if out:
+                page.locator('.qd-play').nth(1).click()
+                assert page.evaluate("Array.from(document.querySelectorAll('.qd-play')).map(b => b.getAttribute('aria-pressed'))") == ['false', 'true']
+            page.click('.qd-next')
+            kinds.append(sorted(run_until_done(page)))
+            page.click('.qd-back')
+        assert kinds == [['pick']] * 4, kinds
+        xs = [e for e in page.evaluate("BS.S.data.quad.log") if e[1].startswith('x:')]
+        assert set(e[1].split(':')[1] for e in xs) == {'1', '2', '3', '4'}
+        assert set(e[1].split(':')[2] for e in xs if e[1][2] == '1') <= set(ab) | {'in'} and set(e[1].split(':')[2] for e in xs if e[1][2] in '23') <= set(ab)
+        assert set(e[1].split(':')[2] for e in xs if e[1][2] == '4') <= set(cc)
+        # No nível 1 a resposta é dentro ou fora; no 2, o compasso; nos outros, o nome da saída.
+        assert all(e[4] in ('in', 'out') and (e[2] == 1) == ((e[4] == 'in') == e[1].endswith(':in')) for e in xs if e[1][2] == '1')
+        assert all(e[4] in ('2', '3', '4') for e in xs if e[1][2] == '2')
+        assert all(e[4] in ab and (e[2] == 1) == (e[4] == e[1].split(':')[2]) for e in xs if e[1][2] == '3')
+        assert all(e[4] in cc and (e[2] == 1) == (e[4] == e[1].split(':')[2]) for e in xs if e[1][2] == '4')
+        page.evaluate("QD.D.setPf({ xl: 0 }); QD.home();")
+        page.click(MOD % ('saidas', 'first'))
+        page.select_option('.qd-sel', '3')
+        assert page.evaluate("QD.cur.id").startswith('x:4:')
+        page.click('.qd-exit')
+        page.evaluate("QD.D.setPf({ xl: null }); QD.home();")
+        assert 'Nível' in page.inner_text('.qd-mod[data-m="saidas"] .qd-stat')
+        page.click(MOD % ('saidas', 'last'))
+        rid = page.evaluate("QD.cur.id")
+        assert rid.startswith('xB:') and rid[3:] in wb, rid
+        page.click('.qd-play')
+        page.click('.qd-host button[aria-pressed]:not(.qd-play)')
+        assert page.evaluate("document.querySelector('.qd-host button[aria-pressed]:not(.qd-play)').textContent") == 'Baixo: ligado'
+        page.wait_for_selector('.qd-host .qd-slot.now', timeout=8000)
+        # Revelar a saída antes do tom: o tom entra em cima, o compasso de fora fica marcado e a fundamental aparece ao lado do T.
+        page.click('.qd-rvx')
+        page.click('.qd-rvk')
+        assert ' maior' in page.inner_text('.qd-reveal p:first-child') and 'No T, a fundamental fica' in page.inner_text('.qd-reveal')
+        assert page.evaluate("document.querySelectorAll('.qd-slot.out').length") == 1 and page.evaluate("document.querySelectorAll('.qd-slot.on').length") == 3
+        assert page.evaluate("document.querySelectorAll('.qd-reveal .qd-neck .qd-m-r, .qd-reveal .qd-neck .qd-m-s').length") == 4
+        assert page.evaluate("document.querySelectorAll('.qd-reveal .qd-neck .qd-m-x').length") == 1
+        assert page.evaluate(fits), 'o modo com baixo de dentro ou fora transborda'
+        shot(page, 'saidas-com-baixo')
+        assert run_until_done(page) == {'rate': 4}
+        page.click('.qd-back')
+        assert set(k[3:] for k in page.evaluate("Object.keys(BS.S.data.quad.st)") if k.startswith('xB:')) <= set(wb)
+
         # Cores de acorde: todos os níveis e o modo com baixo.
         for lv in range(page.evaluate("QD.mods.cores.levels.length")):
             page.evaluate("QD.D.setPf({ cl: %d }); QD.home();" % lv)
@@ -255,16 +332,19 @@ def main():
         page.click('.qd-dv >> text=Apagar')
         assert 'O triângulo vale' not in page.inner_text('#qd-root') and page.evaluate("BS.S.data.quad.dv[0].del") is True
 
-        # Painel e regras: grade dos tons menores, linhas do tom menor e os quatro desenhos.
+        # Painel e regras: grade dos tons menores, linhas do tom menor e das saídas, os quatro desenhos e a tabela das saídas.
         page.click('.qd-more summary')
         assert page.evaluate("document.querySelectorAll('.qd-more .gk').length") == 12
         assert page.evaluate("document.querySelectorAll('.qd-more .gc.p1, .qd-more .gc.p2, .qd-more .gc.p3').length") >= 7
         assert 'começados' in page.inner_text('.qd-more summary')
         rows = page.evaluate("Array.from(document.querySelectorAll('#qd-root .t-tbl')[0].querySelectorAll('tr')).map(r => r.textContent)")
-        assert len(rows) == 11 and rows[5] == 'No tom menor' and rows[9].startswith('b6') and rows[10].startswith('5 menor ou maior'), rows
+        assert len(rows) == 16 and rows[5] == 'No tom menor' and rows[9].startswith('b6') and rows[10].startswith('5 menor ou maior'), rows
+        assert rows[11] == 'Saídas do quadrado' and [r.split('%')[0].rstrip('0123456789') for r in rows[12:]] == ['Dentro ou fora', 'Em que compasso', 'Que saída foi', 'Saídas avançadas'], rows
         page.click('details.qd-rules summary')
         assert page.evaluate("document.querySelectorAll('.qd-rules .qd-neck').length") == 4
-        assert page.evaluate("document.querySelectorAll('.qd-rules table').length") == 2
+        assert page.evaluate("document.querySelectorAll('.qd-rules table').length") == 3
+        exits = page.evaluate("Array.from(document.querySelectorAll('.qd-rules table')[2].querySelectorAll('tr')).map(r => Array.from(r.children).map(c => c.textContent))")
+        assert len(exits) == 18 and exits[1] == ['2 menor', 'Rém', 'relativo do 4: a casa da sogra com cor menor'] and exits[5][:2] == ['b7 maior', 'Sib'], exits
         shot(page, 'painel')
         assert page.evaluate(fits), 'o painel transborda no celular'
 
@@ -285,6 +365,8 @@ def main():
         audio = page.evaluate("""(async () => { const out = {}; const T = QD.T, A = QD.A; const real = { ctx: BS.TA.ctx, master: BS.TA.master };
           const specs = { blk: { bpm: 66, beats: 4, chords: [{ at: 0, dur: 2, v: A.block(0, 'M7') }, { at: 2, dur: 2, v: A.block(0, 'A') }], drums: false, bass: 0 }, seq: A.seq(T.KBY.E, [6,4,1,5], { bass: true }), cad: A.cadence(T.KBY.Bb, [4,5], { bass: false }), one: A.one(7),
             mseq: A.seq(T.KBY.A, [1,6,4,5], { minor: true, bass: true }), mcad: A.cadence(T.KBY.F, [6], { minor: true, bass: true }), mphr: QD.mods.menor.phrase(T.KBY['F#'], [1,6,5,1], true, true) };
+          const X = QD.mods.saidas; specs.xout = X.spec(T.KBY.G, X.by.bVII.items[0]); specs.xcmp = X.spec(T.KBY.Eb, X.by.iv.items[0], { cmp: true }); specs.xs2 = X.spec(T.KBY.D, X.by.s2.items[1], { loop: true });
+          specs.xl7 = X.spec(T.KBY['F#'], X.by.l7.items[0], { loop: true }); specs.xped = X.spec(T.KBY.Bb, X.by.ped.items[2], { loop: true }); specs.xdim = X.spec(T.KBY.B, X.by.dim.items[0], { loop: true, bass: false });
           for (const name of Object.keys(specs)) { const sp = specs[name]; const spb = 60 / sp.bpm; const off = new OfflineAudioContext(1, Math.ceil(44100 * (sp.beats * spb + 1.5)), 44100);
             const bus = off.createGain(); bus.connect(off.destination); const bb = off.createGain(); bb.gain.value = sp.bass ? 1 : 0; bb.connect(bus);
             BS.TA.ctx = off; A.sched(sp, 0.05, spb, { bus, bbus: bb, timers: [], stopped: false });

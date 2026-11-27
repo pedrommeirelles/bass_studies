@@ -311,8 +311,10 @@ QD.reg = function(m){ QD.mods[m.id] = m; if (QD.order.indexOf(m.id) < 0) QD.orde
 /* ===================== Casca da aba ===================== */
 const ST = { view:'home', run:null, clock:null };
 // Guided sessions: 28 questions without the bass (15 min) and 12 tasks with it (25 min).
-// Ten questions in Sensações let a level be passed with one mistake a day (90%).
-const PLANS = { sem:[ ['decorar','sem',8], ['desenhos','sem',6], ['sensacoes','sem',10], ['menor','sem',4] ], com:[ ['decorar','com',3], ['desenhos','com',3], ['sensacoes','com',3], ['menor','com',3] ] };
+// Ten questions in Sensações let a level be passed with one mistake a day (90%). Tom menor and Dentro ou fora get three each
+// and pass a level with three right answers a day (PASS in those modules).
+const PLANS = { sem:[ ['decorar','sem',7], ['desenhos','sem',5], ['sensacoes','sem',10], ['menor','sem',3], ['saidas','sem',3] ],
+  com:[ ['decorar','com',3], ['desenhos','com',3], ['sensacoes','com',2], ['menor','com',2], ['saidas','com',2] ] };
 function root(){ return document.getElementById('qd-root'); }
 function fmtD(ts){ const d = new Date(ts); return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0'); }
 function stopClock(){ if (ST.clock){ clearInterval(ST.clock); ST.clock = null; } }
@@ -392,7 +394,9 @@ function panel(){
   const a3 = acc('n:3:'), aM = acc('n:3:M'), am = acc('n:3:m'), has2 = q.log.some(e => /^n:2:/.test(e[1]));
   const minor = (has2 || a3.n ? '<tr><th colspan="3">No tom menor</th></tr>' : '') + (has2 ? earRows(/^n:2:/, d => MDL[d] || d, MFNS) : '')
     + (a3.n ? '<tr><td><b>5</b> menor ou maior</td><td class="mono">' + Math.round(100 * a3.p) + '% de ' + a3.n + '</td><td class="small muted">' + (aM.n && am.n && aM.p !== am.p ? 'erra mais o 5 ' + (aM.p < am.p ? 'maior' : 'menor') : '') + '</td></tr>' : '');
-  c.appendChild(el('div', 't-tbl', '<table><tr><th>Função de ouvido</th><th>Acerto</th><th></th></tr>' + earRows(/^s:2[ab]:/, String, FN) + minor + '</table>'));
+  // A module may add its own lines to this table with rows().
+  const more = QD.order.map(id => QD.mods[id].rows ? QD.mods[id].rows() : '').join('');
+  c.appendChild(el('div', 't-tbl', '<table><tr><th>Função de ouvido</th><th>Acerto</th><th></th></tr>' + earRows(/^s:2[ab]:/, String, FN) + minor + more + '</table>'));
   const wk = {}; q.log.forEach(e => { const w = Math.floor((dayN(e[0]) + 3) / 7); const o = wk[w] || (wk[w] = { n:0, ok:0, t:e[0] }); o.n++; o.ok += e[2]; });
   const ws = Object.keys(wk).map(Number).sort((a, b) => a - b).slice(-6);
   if (ws.length) c.appendChild(el('div', 'qd-weeks', ws.map(w => { const o = wk[w], p = Math.round(100 * o.ok / o.n); return '<div class="qd-wk"><div class="bar"><i style="height:' + Math.max(6, p) + '%"></i></div><b class="mono">' + p + '%</b><span class="small muted">' + fmtD((w * 7 - 3) * 86400000 + 43200000) + '</span><span class="small muted">' + o.n + ' resp.</span></div>'; }).join('')));
@@ -435,6 +439,8 @@ function rules(){
   b.appendChild(el('div', '', '<p><b>Trocas.</b> O 1 e o 4 podem dar lugar aos seus relativos (o 1 pelo 6, o 4 pelo 2) sem sair do tom.</p>'));
   b.appendChild(el('div', 't-tbl', '<table><tr><th>Tom</th><th>1</th><th>5</th><th>6</th><th>4</th></tr>' + KEYS.map(k => '<tr><td><b>' + k.n + '</b></td>' + square(k).map(x => '<td>' + x.name + '</td>').join('') + '</tr>').join('') + '</table>'));
   b.appendChild(el('div', 't-tbl', '<table><tr><th>Tom menor (1)</th><th>5</th><th>b6</th><th>4</th><th>Quadrado de</th></tr>' + KEYS.map(k => '<tr>' + msquare(k).map((x, i) => '<td>' + (i ? x.name : '<b>' + x.name + '</b>') + '</td>').join('') + '<td class="muted">' + k.n + '</td></tr>').join('') + '</table>'));
+  // A module may close the card with a section of its own, built by rule().
+  QD.order.forEach(id => { if (QD.mods[id].rule) b.appendChild(QD.mods[id].rule()); });
   d.appendChild(b); return d;
 }
 QD.onTab = function(id, prev){

@@ -9,8 +9,8 @@ const LV = [ ['1','Casa maior ou menor'], ['2','Uma função no menor'], ['3','O
 const HOMES = { M:[ [1,5,6,4],[1,4,5,4],[1,6,4,5],[1,4,1,5],[6,4,5,1],[4,5,1,1] ], m:[ [6,4,1,5],[6,5,4,5],[6,4,5,6],[6,1,4,5],[4,5,6,6],[1,5,6,6] ] };
 // Level 3: short phrases that reach the 5 and come home (minor degrees).
 const PHR = [ [1,4,5,1],[1,6,5,1],[6,4,5,1] ];
-// The guided session asks four questions a day, so a level is passed with four answers on each of two days.
-const PASS = 4;
+// The guided session asks three questions a day, so a level is passed with three answers on each of two days.
+const PASS = 3;
 function rec(){ for (let i = 0; i < LV.length; i++) if (!D.passed('n:' + LV[i][0] + ':', PASS)) return i; return LV.length - 1; }
 function cur(){ const s = D.get().pf.ml; return (typeof s === 'number' && s >= 0 && s < LV.length) ? s : rec(); }
 const MN = k => T.mkey(k).n + ' menor';
