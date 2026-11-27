@@ -245,6 +245,7 @@ details.backup .col{padding-top:6px}
 @media (max-width:420px){ .t-day{min-height:54px} .t-day .n{font-size:.98rem} }
 .t-tbl td.mono{white-space:nowrap;font-size:.82rem}
 </style>
+<link rel="stylesheet" href="quadrado/quadrado.css?v=1">
 </head>
 <body>
 <div class="wrap">
@@ -258,6 +259,7 @@ details.backup .col{padding-top:6px}
   <nav class="tabs" aria-label="Seções">
     <div class="seg" role="tablist">
       <button role="tab" data-tab="hoje" aria-selected="true">Hoje</button>
+      <button role="tab" data-tab="quadrado" aria-selected="false">Quadrado</button>
       <button role="tab" data-tab="teoria" aria-selected="false">Teoria</button>
       <button role="tab" data-tab="mapa" aria-selected="false">Mapa</button>
       <button role="tab" data-tab="teste" aria-selected="false">Teste</button>
@@ -265,6 +267,11 @@ details.backup .col{padding-top:6px}
       <button role="tab" data-tab="regras" aria-selected="false">Regras</button>
     </div>
   </nav>
+
+  <!-- QUADRADO: o conteúdo é montado por quadrado/core.js -->
+  <section class="panel" id="tab-quadrado" role="tabpanel" hidden>
+    <div id="qd-root"></div>
+  </section>
 
   <!-- HOJE -->
   <section class="panel" id="tab-hoje" role="tabpanel">
@@ -547,6 +554,10 @@ details.backup .col{padding-top:6px}
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
+<script src="quadrado/core.js?v=1"></script>
+<script src="quadrado/m-decorar.js?v=1"></script>
+<script src="quadrado/m-desenhos.js?v=1"></script>
+<script src="quadrado/m-sensacoes.js?v=1"></script>
 <script>
 (function(){
 'use strict';
@@ -671,7 +682,10 @@ function isObj(x){ return !!x && typeof x === 'object' && !Array.isArray(x); }
 function clone(o){ return o == null ? o : JSON.parse(JSON.stringify(o)); }
 function sortKeys(o){ if (Array.isArray(o)) return o.map(sortKeys); if (isObj(o)){ const r = {}; Object.keys(o).sort().forEach(k => { r[k] = sortKeys(o[k]); }); return r; } return o; }
 function canon(o){ return JSON.stringify(sortKeys(o)); }
-function emptyData(){ return { v:2, cells:{}, pairs:{}, quizLog:[], best:{ v:0, t:0 }, settings:Object.assign({}, DEFAULT_SETTINGS), sessions:[], resetAt:0, harm:emptyHarm() }; }
+// The Quadrado tab keeps its own branch of the saved data; its rules live in quadrado/core.js.
+function qdNorm(q){ return (window.QD && QD.norm) ? QD.norm(q) : (isObj(q) ? q : {}); }
+function qdMerge(a, b){ return (window.QD && QD.merge) ? QD.merge(a, b) : (isObj(b) && Object.keys(b).length ? b : (isObj(a) ? a : {})); }
+function emptyData(){ return { v:2, cells:{}, pairs:{}, quizLog:[], best:{ v:0, t:0 }, settings:Object.assign({}, DEFAULT_SETTINGS), sessions:[], resetAt:0, harm:emptyHarm(), quad:qdNorm(null) }; }
 // Theory tracks: per-session records (newest wins), one-tap module ratings and an answer log (union).
 const HARM_LOG_CAP = 3000;
 function emptyHarm(){ return { s:{}, mod:{}, log:[] }; }
@@ -695,7 +709,8 @@ function normalize(d){
     settings: Object.assign({}, DEFAULT_SETTINGS, isObj(d.settings) ? d.settings : {}),
     sessions: ses.slice(0, SESS_CAP),
     resetAt: +d.resetAt || 0,
-    harm: normHarm(d.harm)
+    harm: normHarm(d.harm),
+    quad: qdNorm(d.quad)
   };
 }
 // Merge two saved states: newest rating per cell wins, quiz answers and sessions are unions,
@@ -713,7 +728,7 @@ function mergeData(a, b){
   const sMap = new Map();
   a.sessions.concat(b.sessions).forEach(s => { sMap.set(s.ts, s); });
   const sessions = Array.from(sMap.values()).sort((p, q) => q.ts - p.ts).slice(0, SESS_CAP);
-  return { v:2, cells: pick(a.cells, b.cells), pairs: pick(a.pairs, b.pairs), quizLog, best, settings: Object.assign({}, settings), sessions, resetAt, harm: mergeHarm(a.harm, b.harm) };
+  return { v:2, cells: pick(a.cells, b.cells), pairs: pick(a.pairs, b.pairs), quizLog, best, settings: Object.assign({}, settings), sessions, resetAt, harm: mergeHarm(a.harm, b.harm), quad: qdMerge(a.quad, b.quad) };
 }
 // Converts the first version's format (separate cells, pairs, quiz counters, settings, sessions).
 function fromV1(o){
@@ -1928,9 +1943,9 @@ function renderTeoria(){
 }
 
 /* ===================== Abas, erros, início ===================== */
-const TAB_IDS = ['hoje','teoria','mapa','teste','bases','regras'];
-function showTab(id){ if (TAB_IDS.indexOf(id) < 0) id = 'hoje'; if (S.ui.tab === 'teoria' && id !== 'teoria'){ taStop(); } S.ui.tab = id; lsSet(LS_TAB, id); document.querySelectorAll('nav.tabs [role="tab"]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === id ? 'true' : 'false')); TAB_IDS.forEach(t => { document.getElementById('tab-' + t).hidden = t !== id; }); }
-function renderAll(){ renderHoje(); renderMapa(); renderQuizStatic(); renderQuestion(); renderBases(); renderTimer(); renderTeoria(); }
+const TAB_IDS = ['hoje','quadrado','teoria','mapa','teste','bases','regras'];
+function showTab(id){ if (TAB_IDS.indexOf(id) < 0) id = 'hoje'; const qdPrev = S.ui.tab; if (S.ui.tab === 'teoria' && id !== 'teoria'){ taStop(); } S.ui.tab = id; lsSet(LS_TAB, id); document.querySelectorAll('nav.tabs [role="tab"]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === id ? 'true' : 'false')); TAB_IDS.forEach(t => { document.getElementById('tab-' + t).hidden = t !== id; }); if (window.QD && QD.onTab) QD.onTab(id, qdPrev); }
+function renderAll(){ renderHoje(); renderMapa(); renderQuizStatic(); renderQuestion(); renderBases(); renderTimer(); renderTeoria(); if (window.QD && QD.onData) QD.onData(); }
 function reportError(msg){
   const line = document.getElementById('status-line'); if (!line) return;
   line.classList.add('err'); document.getElementById('status').textContent = 'Erro na página: ' + msg + '. Recarregue; se repetir, anote esta mensagem.';
@@ -1977,6 +1992,8 @@ function start(hot){
   if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => ({ ui: clone(S.ui) }));
   initSync();
 }
+// Bridge for the modules that live in separate files (quadrado/*.js).
+window.BS = { S, commit, lsGet, lsSet, toast, escapeHtml, chip, rnd, shuffle, showTab, taInit, taStop, taEnv, taKeys, taPluck, taKick, taSnare, taHat, taNoise, mtof, TA };
 if (/[?&]teste=1/.test(location.search)) window.__teoria = { TG, T_EAR, T_SESS, tPiece, taSchedule, TA, tMake, normalize, mergeData, S };
 if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(start); else start((window.claude && window.claude.hot && window.claude.hot.data) || {});
 })();
