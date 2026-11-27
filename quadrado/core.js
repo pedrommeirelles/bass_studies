@@ -29,8 +29,24 @@ const SQ = [1,5,6,4];
 const FN = { 1:'tônica', 5:'dominante', 6:'relativa', 4:'subdominante' };
 const FNS = { 1:'tônica', 5:'dominante', 6:'relativa', 4:'subdom.' };
 const FEEL = { 1:'chegou em casa', 5:'pede a volta para casa', 4:'casa da sogra: dá para ficar, mas não para sempre', 6:'relativa: o terreno da tônica, com cor menor' };
-function square(k){ return SQ.map(d => { const nt = deg(k, d); return { d, nt, q: TQ[d - 1], name: chordName(nt, TQ[d - 1]), fn: FN[d] }; }); }
+function square(k){ return SQ.map(d => { const nt = deg(k, d); return { d, l: String(d), nt, q: TQ[d - 1], name: chordName(nt, TQ[d - 1]), fn: FN[d] }; }); }
 function sqText(k){ return square(k).map(x => x.name).join(' · '); }
+// Minor key: it lives in the square of its relative major, with the home on the 6. Every minor function takes that major key (k).
+// Degrees are counted from the minor tonic, so 3, 6 and 7 are flat: i = 6, iv = 2, v = 3, bVI = 4, bIII = 1, bVII = 5.
+const MDL = { 1:'1', 2:'2', 3:'b3', 4:'4', 5:'5', 6:'b6', 7:'b7' };
+function mkey(k){ const nt = deg(k, 6); return { id: k.id, L: nt.L, pc: nt.pc, n: nt.n }; }
+function mdeg(k, d){ return deg(k, (d + 4) % 7 + 1); }
+// The 5 usually comes major (harmonic minor); nat keeps it minor.
+function mq(d, nat){ return d === 5 && !nat ? 'M' : TQ[(d + 4) % 7]; }
+// Leading tone: the third of the major 5.
+function mlead(k){ const nt = deg(k, 5); return note(nt.L, nt.pc + 1); }
+// The minor triangle, in the order it is recited: 1 5 b6 4.
+const MSQ = [1,5,6,4];
+const MFN = { 1:'tônica menor', 5:'dominante', 6:'sexta menor', 4:'subdominante menor' };
+const MFNS = { 1:'tônica', 5:'dominante', 6:'6ª menor', 4:'subdom.' };
+const MFEEL = { 1:'a casa, com cor menor', 5:'pede a volta para casa', 6:'acorde maior, meio tom acima do 5', 4:'a casa da sogra do tom menor' };
+function msquare(k, nat){ return MSQ.map(d => { const nt = mdeg(k, d), q = mq(d, nat); return { d, l: MDL[d], nt, q, name: chordName(nt, q), fn: MFN[d] }; }); }
+function msqText(k, nat){ return msquare(k, nat).map(x => x.name).join(' · '); }
 const PCN = ['Dó','Dó#<i>Réb</i>','Ré','Ré#<i>Mib</i>','Mi','Fá','Fá#<i>Solb</i>','Sol','Sol#<i>Láb</i>','Lá','Lá#<i>Sib</i>','Si'];
 
 // Four strings, low to high. On screen the Mi string is drawn on top, as the player sees the neck.
@@ -39,19 +55,31 @@ function fretOf(si, pc, min){ let f = mod(pc - STR[si].m, 12); while (f < (min |
 const SHAPES = {
   TA:{ n:'T, tônica na corda Lá', s:'T (corda Lá)', si:1, t:1 },
   TD:{ n:'T, tônica na corda Ré', s:'T (corda Ré)', si:2, t:1 },
-  TE:{ n:'Triângulo, tônica na corda Mi', s:'Triângulo', si:0, t:0 }
+  TE:{ n:'Triângulo, tônica na corda Mi', s:'Triângulo', si:0, t:0 },
+  // Minor key of the same square (m): the T of the relative read from the 6, and the minor triangle.
+  RA:{ n:'T do relativo na corda Lá, casa no 6', s:'T do relativo (corda Lá)', si:1, t:1, m:1 },
+  RD:{ n:'T do relativo na corda Ré, casa no 6', s:'T do relativo (corda Ré)', si:2, t:1, m:1 },
+  ME:{ n:'Triângulo menor, tônica na corda Mi', s:'Triângulo menor', si:0, t:0, m:1 }
 };
 // T: 4 5 6 on the string below the tonic (5 on the same fret). Triangle: 4 5 6 on the string above (4 on the same fret).
+// Minor triangle: 4 5 b6 on the string above the minor tonic (4 on the same fret, b6 one fret after the 5).
+// The first position is always the home: the 1, or the 6 when the T of the relative is read in the minor key (6 4 1 5).
 function shape(k, sid){
   const sh = SHAPES[sid]; let out;
-  if (sh.t){ const f = fretOf(sh.si, k.pc, 2); out = [ { d:1, si:sh.si, f }, { d:5, si:sh.si - 1, f }, { d:6, si:sh.si - 1, f:f + 2 }, { d:4, si:sh.si - 1, f:f - 2 } ]; }
+  if (sh.t){ const f = fretOf(sh.si, k.pc, 2); out = [ { d:1, si:sh.si, f }, { d:5, si:sh.si - 1, f }, { d:6, si:sh.si - 1, f:f + 2 }, { d:4, si:sh.si - 1, f:f - 2 } ]; if (sh.m) out = [out[2], out[3], out[0], out[1]]; }
+  else if (sh.m){ const f = fretOf(0, k.pc + 9, 0); return [ { d:1, si:0, f }, { d:5, si:1, f:f + 2 }, { d:6, si:1, f:f + 3 }, { d:4, si:1, f } ].map(p => Object.assign(p, { l: MDL[p.d], nt: mdeg(k, p.d) })); }
   else { const f = fretOf(0, k.pc, 0); out = [ { d:1, si:0, f }, { d:5, si:1, f:f + 2 }, { d:6, si:1, f:f + 4 }, { d:4, si:1, f } ]; }
-  return out.map(p => Object.assign(p, { nt: deg(k, p.d) }));
+  return out.map(p => Object.assign(p, { l: String(p.d), nt: deg(k, p.d) }));
 }
-function shapeText(k, sid){ return shape(k, sid).map(p => p.d + ' ' + p.nt.n + ' (' + STR[p.si].n + ', casa ' + p.f + ')').join(' · '); }
+// First fret of the 8-fret window that shows a shape: three frets before its 1.
+function shapeLo(ps){ return Math.max(0, ps.find(p => p.d === 1).f - 3); }
+function shapeText(k, sid){ return shape(k, sid).map(p => p.l + ' ' + p.nt.n + ' (' + STR[p.si].n + ', casa ' + p.f + ')').join(' · '); }
 // Four-bar loops that stay inside the square (pop schemas and their rotations).
 const LOOPS = [ [1,5,6,4],[5,6,4,1],[6,4,1,5],[4,1,5,6],[1,6,4,5],[6,4,5,1],[4,5,1,6],[5,1,6,4],[1,4,5,4],[1,4,6,5],[1,4,1,5],[4,5,6,1],[6,5,4,5],[1,5,4,5],[1,6,5,4],[4,1,6,5] ];
-QD.T = { LET, MAJ, KEYS, KBY, note, deg, TQ, SQ, FN, FNS, FEEL, square, sqText, chordName, PCN, STR, SHAPES, shape, shapeText, fretOf, LOOPS, mod, rnd, pick, shuf };
+// Four-bar loops in the minor key, inside the minor triangle (6 stands for the b6).
+const MLOOPS = [ [1,4,5,1],[1,6,4,5],[1,4,6,5],[1,6,5,1],[1,4,1,5],[1,5,6,4],[1,6,5,5],[4,5,1,1],[6,5,1,1],[4,1,5,1],[6,4,5,1],[1,4,5,6] ];
+QD.T = { LET, MAJ, KEYS, KBY, note, deg, TQ, SQ, FN, FNS, FEEL, square, sqText, chordName, PCN, STR, SHAPES, shape, shapeLo, shapeText, fretOf, LOOPS,
+  MDL, MSQ, MFN, MFNS, MFEEL, mkey, mdeg, mq, mlead, msquare, msqText, MLOOPS, mod, rnd, pick, shuf };
 
 /* ===================== Dados ===================== */
 // it: spaced-repetition items; st: one-tap ratings; log: answers; ses: sessions; dv: questions for the teacher; pf: preferences.
@@ -97,13 +125,17 @@ function grade(id, ok, ms, ans, keep){
 // One-tap rating with the bass in hand: 1 travei, 2 com esforço, 3 fluente.
 function rate(id, r){ const now = Date.now(); mut(q => { const o = q.st[id] || { n:0 }; q.st[id] = { r, n: (o.n || 0) + 1, t: now }; q.log.push([now, id, r >= 2 ? 1 : 0, 0, 'r' + r]); }); }
 // Next items to ask: overdue first (weakest box first), then a few new ones in study order, then the weakest of the rest.
-function queue(ids, n, maxNew){
-  const q = qd(), td = dayN(), due = [], fresh = [], rest = [];
-  ids.forEach(id => { const it = q.it[id]; if (!it) fresh.push(id); else if ((it.d || 0) <= td) due.push(id); else rest.push(id); });
+// side: a second list (the minor-key items) that shares the overdue and the rest, but takes only one of the new places
+// per round while the main list still has new items, so the main list keeps its pace.
+function queue(ids, n, maxNew, side){
+  const q = qd(), td = dayN(), due = [], fresh = [], sfresh = [], rest = [];
+  const put = (id, nw) => { const it = q.it[id]; if (!it) nw.push(id); else if ((it.d || 0) <= td) due.push(id); else rest.push(id); };
+  ids.forEach(id => put(id, fresh)); (side || []).forEach(id => put(id, sfresh));
   due.sort((x, y) => (q.it[x].b - q.it[y].b) || (q.it[x].d - q.it[y].d));
   rest.sort((x, y) => (q.it[x].b - q.it[y].b) || (q.it[x].t - q.it[y].t));
-  const out = due.slice(0, n), cap = maxNew == null ? 3 : maxNew;
-  fresh.slice(0, Math.max(0, Math.min(cap, n - out.length))).forEach(id => out.push(id));
+  const out = due.slice(0, n), cap = Math.max(0, Math.min(maxNew == null ? 3 : maxNew, n - out.length));
+  const ns = Math.min(sfresh.length, fresh.length ? (cap >= 2 ? 1 : 0) : cap), nm = Math.min(fresh.length, cap - ns);
+  fresh.slice(0, nm).forEach(id => out.push(id)); sfresh.slice(0, cap - nm).forEach(id => out.push(id));
   for (let i = 0; out.length < n && i < rest.length; i++) out.push(rest[i]);
   return out;
 }
@@ -189,16 +221,19 @@ function play(sp, o){
 }
 function setBass(on){ const p = AU.cur; if (!p) return; try { const now = B().TA.ctx.currentTime; p.bbus.gain.cancelScheduledValues(now); p.bbus.gain.setTargetAtTime(on ? 1 : 0, now, 0.03); } catch(e){} p.sp.bass = on ? 1 : 0; }
 function ch(k, d, at, dur, o){ const nt = deg(k, d); return Object.assign({ at, dur, pc: nt.pc, q: TQ[d - 1], d }, o || {}); }
-// A row of degrees, one chord every `per` beats.
+// Same, with the degree counted from the minor tonic of the square.
+function mch(k, d, at, dur, nat, o){ const nt = mdeg(k, d); return Object.assign({ at, dur, pc: nt.pc, q: mq(d, nat), d }, o || {}); }
+// A row of degrees, one chord every `per` beats. With minor, the degrees are read in the minor key (nat: minor 5).
 function seq(k, degs, o){
   o = o || {}; const per = o.per || 4; let at = 0;
-  const chords = degs.map(d => { const c = ch(k, d, at, per); at += per; return c; });
+  const chords = degs.map(d => { const c = o.minor ? mch(k, d, at, per, o.nat) : ch(k, d, at, per); at += per; return c; });
   return { bpm: o.bpm || 84, beats: at, chords, drums: o.drums !== false, bass: o.bass ? 1 : 0, loop: !!o.loop, times: o.times || 1, count: o.count !== false };
 }
 // 1 4 5 1 to set the key, a short breath, then the chords under test (bass optional on those).
+// With minor it is i iv V i, always with the major 5; nat only reaches the chords under test.
 function cadence(k, then, o){
-  o = o || {}; const chords = [1,4,5,1].map((d, i) => ch(k, d, i * 2, 2)); let at = 10;
-  (then || []).forEach(d => { chords.push(ch(k, d, at, 4, { test:1, nb: o.bass ? 0 : 1 })); at += 4; });
+  o = o || {}; const chords = [1,4,5,1].map((d, i) => o.minor ? mch(k, d, i * 2, 2) : ch(k, d, i * 2, 2)); let at = 10;
+  (then || []).forEach(d => { const x = { test:1, nb: o.bass ? 0 : 1 }; chords.push(o.minor ? mch(k, d, at, 4, o.nat, x) : ch(k, d, at, 4, x)); at += 4; });
   return { bpm: o.bpm || 80, beats: at, chords, drums:false, bass:1, comp:false, count:false };
 }
 function one(pc, o){ o = o || {}; return { bpm:60, beats: o.beats || 2, chords:[{ at:0, dur: o.beats || 2, one: band(pc, o.lo || 48) }], drums:false, bass:0, count:false }; }
@@ -208,14 +243,16 @@ QD.A = { play, stop, sched, seq, cadence, one, voice, block, bassM, setBass, pla
 function el(tag, cls, html){ const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
 function btn(label, cls, fn){ const b = el('button', 'btn' + (cls ? ' ' + cls : ''), label); b.type = 'button'; b.addEventListener('click', fn); return b; }
 // Answer pad drawn as the T: 4 5 6 on top, 1 under the 5.
-function pad(onPick){
-  const w = el('div', 'qd-pad'), bs = {};
-  [4,5,6,1].forEach(d => { const b = el('button', 'qd-k qd-k' + d, '<b>' + d + '</b><span>' + FNS[d] + '</span>'); b.type = 'button'; b.dataset.d = d; b.addEventListener('click', () => onPick(d, b)); bs[d] = b; w.appendChild(b); });
+// With minor it is drawn as the minor triangle: 1 on top, 4 5 b6 under it (the 4 under the 1). The b6 answers as 6.
+function pad(onPick, minor){
+  const w = el('div', 'qd-pad' + (minor ? ' qd-padm' : '')), bs = {};
+  (minor ? [1,4,5,6] : [4,5,6,1]).forEach(d => { const b = el('button', 'qd-k qd-k' + d, '<b>' + (minor ? MDL[d] : d) + '</b><span>' + (minor ? MFNS : FNS)[d] + '</span>'); b.type = 'button'; b.dataset.d = d; b.addEventListener('click', () => onPick(d, b)); bs[d] = b; w.appendChild(b); });
   w.mark = (d, cls) => { if (bs[d]) bs[d].classList.add(cls); };
   w.clear = () => Object.keys(bs).forEach(d => { bs[d].className = 'qd-k qd-k' + d; });
   w.lock = v => Object.keys(bs).forEach(d => { bs[d].disabled = !!v; });
   return w;
 }
+function padM(onPick){ return pad(onPick, true); }
 function notes(onPick){
   const w = el('div', 'qd-notes');
   for (let pc = 0; pc < 12; pc++){ const b = el('button', 'qd-n' + ([1,3,6,8,10].indexOf(pc) >= 0 ? ' acc' : ''), PCN[pc]); b.type = 'button'; b.dataset.pc = pc; b.addEventListener('click', () => onPick(pc, b)); w.appendChild(b); }
@@ -249,7 +286,7 @@ function neck(o){
   (o.marks || []).forEach(m => w.set(m.si, m.f, m.l, m.k));
   return w;
 }
-function shapeNeck(k, sid, o){ const ps = shape(k, sid), f = ps[0].f, lo = Math.max(0, f - 3); return neck(Object.assign({ lo, hi: lo + 7, marks: ps.map(p => ({ si:p.si, f:p.f, l: String(p.d), k: p.d === 1 ? 'r' : 's' })) }, o || {})); }
+function shapeNeck(k, sid, o){ const ps = shape(k, sid), lo = shapeLo(ps); return neck(Object.assign({ lo, hi: lo + 7, marks: ps.map((p, i) => ({ si:p.si, f:p.f, l:p.l, k: i ? 's' : 'r' })) }, o || {})); }
 function rate3(fn, labels){ const w = el('div', 'qd-rate'); (labels || ['Travei','Com esforço','Fluente']).forEach((l, i) => { const b = btn(l, 'qd-r' + (i + 1), () => fn(i + 1)); b.dataset.r = i + 1; w.appendChild(b); }); return w; }
 function fb(host, ok, html, next){
   host.appendChild(el('div', 'qd-fb ' + (ok ? 'ok' : 'bad'), '<b>' + (ok ? 'Certo.' : 'Não foi.') + '</b> ' + html));
@@ -265,12 +302,17 @@ function playBtn(label, mk, o){
   const b = btn(label, 'qd-play', () => { if (b.getAttribute('aria-pressed') === 'true'){ stop(); return; } const p = play(mk(), { onEnd: () => { b.setAttribute('aria-pressed', 'false'); b.innerHTML = label; }, onChord: o && o.onChord }); if (p){ b.setAttribute('aria-pressed', 'true'); b.innerHTML = 'Parar'; } });
   b.setAttribute('aria-pressed', 'false'); return b;
 }
-QD.U = { el, btn, pad, notes, slots, neck, shapeNeck, rate3, fb, loop, playBtn };
-QD.reg = function(m){ QD.mods[m.id] = m; if (QD.order.indexOf(m.id) < 0) QD.order.push(m.id); };
+QD.U = { el, btn, pad, padM, notes, slots, neck, shapeNeck, rate3, fb, loop, playBtn };
+// The home screen lists the modules in course order, whatever order the files load in. Unknown ids go last.
+const ORD = ['decorar','desenhos','sensacoes','menor','saidas','forma','musicas','cores'];
+function ordOf(id){ const i = ORD.indexOf(id); return i < 0 ? ORD.length : i; }
+QD.reg = function(m){ QD.mods[m.id] = m; if (QD.order.indexOf(m.id) < 0) QD.order.push(m.id); QD.order.sort((a, b) => ordOf(a) - ordOf(b)); };
 
 /* ===================== Casca da aba ===================== */
 const ST = { view:'home', run:null, clock:null };
-const PLANS = { sem:[ ['decorar','sem',8], ['desenhos','sem',6], ['sensacoes','sem',12] ], com:[ ['decorar','com',4], ['desenhos','com',4], ['sensacoes','com',4] ] };
+// Guided sessions: 28 questions without the bass (15 min) and 12 tasks with it (25 min).
+// Ten questions in Sensações let a level be passed with one mistake a day (90%).
+const PLANS = { sem:[ ['decorar','sem',8], ['desenhos','sem',6], ['sensacoes','sem',10], ['menor','sem',4] ], com:[ ['decorar','com',3], ['desenhos','com',3], ['sensacoes','com',3], ['menor','com',3] ] };
 function root(){ return document.getElementById('qd-root'); }
 function fmtD(ts){ const d = new Date(ts); return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0'); }
 function stopClock(){ if (ST.clock){ clearInterval(ST.clock); ST.clock = null; } }
@@ -291,7 +333,7 @@ function home(){
 
   const c2 = el('div', 'card'); c2.appendChild(el('h2', '', 'Módulos'));
   QD.order.forEach(id => {
-    const m = QD.mods[id], row = el('div', 'qd-mod');
+    const m = QD.mods[id], row = el('div', 'qd-mod'); row.dataset.m = id;
     row.appendChild(el('div', 'qd-mod-t', '<div class="st">' + m.n + '</div><div class="meta">' + m.sub + '</div><div class="small qd-stat">' + (m.status ? m.status() : '') + '</div>'));
     const bs = el('div', 'qd-mod-b');
     if (m.sem) bs.appendChild(btn('Sem baixo', '', () => startFree(id, 'sem')));
@@ -313,7 +355,7 @@ function step(){
   if (R.i >= R.blocks.length){ finish(); return; }
   const b = R.blocks[R.i], m = QD.mods[b.m];
   const bar = el('div', 'qd-bar');
-  bar.appendChild(btn('‹ Sair', 'ghost', () => { saveSes(); home(); }));
+  bar.appendChild(btn('‹ Sair', 'ghost qd-exit', () => { saveSes(); home(); }));
   bar.appendChild(el('div', 'qd-bar-t', '<b>' + m.n + '</b><span>' + (b.mode === 'com' ? 'com o baixo' : 'sem o baixo') + (R.blocks.length > 1 ? ' · bloco ' + (R.i + 1) + ' de ' + R.blocks.length : '') + '</span>'));
   const ck = el('div', 'qd-clock mono', '0:00'); bar.appendChild(ck); r.appendChild(bar);
   const host = el('div', 'card qd-host'); r.appendChild(host);
@@ -331,21 +373,26 @@ function finish(){
   c.appendChild(el('p', 'small muted', 'Queda de um dia para o outro é parte do processo: olhe a evolução por semana, no painel.'));
   const row = el('div', 'row');
   if (R.free) row.appendChild(btn('Mais uma rodada', 'primary', () => run(R.blocks.map(b => ({ m:b.m, mode:b.mode, n:b.n })), R.mode, true)));
-  row.appendChild(btn('Voltar', R.free ? '' : 'primary', home)); c.appendChild(row); r.appendChild(c);
+  row.appendChild(btn('Voltar', (R.free ? '' : 'primary ') + 'qd-back', home)); c.appendChild(row); r.appendChild(c);
 }
 
 function boxCls(it){ if (!it) return ''; const b = it.b || 0; return b >= 4 ? 'p3' : b >= 2 ? 'p2' : 'p1'; }
+// Coverage grid: one row per key, the box of each item prefix and the one-tap rating with the bass.
+function cover(q, heads, lab, pre, st){
+  return '<div class="qd-grid"><div class="gh"></div>' + heads.map(x => '<div class="gh">' + x + '</div>').join('') + KEYS.map(k => { const s = q.st[st + k.id]; return '<div class="gk">' + lab(k) + '</div>' + pre.map(p => '<div class="gc ' + boxCls(q.it[p + k.id]) + '"></div>').join('') + '<div class="gc ' + (s ? 'p' + s.r : '') + '"></div>'; }).join('') + '</div>';
+}
 function panel(){
   const q = qd(), c = el('div', 'card'); c.appendChild(el('h2', '', 'Painel'));
-  let h = '<div class="qd-grid"><div class="gh"></div><div class="gh">Quadrado</div><div class="gh">T Lá</div><div class="gh">T Ré</div><div class="gh">Triâng.</div><div class="gh">No baixo</div>';
-  KEYS.forEach(k => {
-    const st = q.st['dB:' + k.id];
-    h += '<div class="gk">' + k.n + '</div>' + ['d:sq:' + k.id, 'h:TA:' + k.id, 'h:TD:' + k.id, 'h:TE:' + k.id].map(id => '<div class="gc ' + boxCls(q.it[id]) + '"></div>').join('') + '<div class="gc ' + (st ? 'p' + st.r : '') + '"></div>';
-  });
-  h += '</div><div class="fb-legend small muted"><span class="gc p1"></span> começou <span class="gc p2"></span> firmando <span class="gc p3"></span> firme</div>';
-  c.appendChild(el('div', '', h));
-  const ear = [1,4,5,6].map(d => { const l = q.log.filter(e => /^s:2[ab]:/.test(e[1]) && e[1].slice(-1) === String(d)); const ok = l.reduce((s, e) => s + e[2], 0); const miss = {}; l.forEach(e => { if (!e[2] && e[4]) miss[e[4]] = (miss[e[4]] || 0) + 1; }); const top = Object.keys(miss).sort((x, y) => miss[y] - miss[x])[0]; return '<tr><td><b>' + d + '</b> ' + FN[d] + '</td><td class="mono">' + (l.length ? Math.round(100 * ok / l.length) + '% de ' + l.length : 'sem respostas') + '</td><td class="small muted">' + (top ? 'confunde mais com o ' + top : '') + '</td></tr>'; }).join('');
-  c.appendChild(el('div', 't-tbl', '<table><tr><th>Função de ouvido</th><th>Acerto</th><th></th></tr>' + ear + '</table>'));
+  c.appendChild(el('div', '', cover(q, ['Quadrado','T Lá','T Ré','Triâng.','No baixo'], k => k.n, ['d:sq:','h:TA:','h:TD:','h:TE:'], 'dB:') + '<div class="fb-legend small muted"><span class="gc p1"></span> começou <span class="gc p2"></span> firmando <span class="gc p3"></span> firme</div>'));
+  // Minor keys: notes of the minor triangle, the T of the relative on each string, the minor triangle on the neck, the bass rating.
+  const mp = ['d:tm:','h:RA:','h:RD:','h:ME:'], ms = KEYS.filter(k => q.st['nB:' + k.id] || mp.some(p => q.it[p + k.id])).length;
+  c.appendChild(el('details', 'qd-more', '<summary>Tons menores' + (ms ? ': ' + ms + ' de 12 começados' : '') + '</summary>' + cover(q, ['Notas','T Lá','T Ré','Triâng.','No baixo'], k => mkey(k).n + 'm', mp, 'nB:')));
+  const earRows = (re, lab, fn) => [1,4,5,6].map(d => { const l = q.log.filter(e => re.test(e[1]) && e[1].slice(-1) === String(d)); const ok = l.reduce((s, e) => s + e[2], 0); const miss = {}; l.forEach(e => { if (!e[2] && e[4]) miss[e[4]] = (miss[e[4]] || 0) + 1; }); const top = Object.keys(miss).sort((x, y) => miss[y] - miss[x])[0]; return '<tr><td><b>' + lab(d) + '</b> ' + fn[d] + '</td><td class="mono">' + (l.length ? Math.round(100 * ok / l.length) + '% de ' + l.length : 'sem respostas') + '</td><td class="small muted">' + (top ? 'confunde mais com o ' + lab(top) : '') + '</td></tr>'; }).join('');
+  // The minor rows only show up after the first answers in the minor key.
+  const a3 = acc('n:3:'), aM = acc('n:3:M'), am = acc('n:3:m'), has2 = q.log.some(e => /^n:2:/.test(e[1]));
+  const minor = (has2 || a3.n ? '<tr><th colspan="3">No tom menor</th></tr>' : '') + (has2 ? earRows(/^n:2:/, d => MDL[d] || d, MFNS) : '')
+    + (a3.n ? '<tr><td><b>5</b> menor ou maior</td><td class="mono">' + Math.round(100 * a3.p) + '% de ' + a3.n + '</td><td class="small muted">' + (aM.n && am.n && aM.p !== am.p ? 'erra mais o 5 ' + (aM.p < am.p ? 'maior' : 'menor') : '') + '</td></tr>' : '');
+  c.appendChild(el('div', 't-tbl', '<table><tr><th>Função de ouvido</th><th>Acerto</th><th></th></tr>' + earRows(/^s:2[ab]:/, String, FN) + minor + '</table>'));
   const wk = {}; q.log.forEach(e => { const w = Math.floor((dayN(e[0]) + 3) / 7); const o = wk[w] || (wk[w] = { n:0, ok:0, t:e[0] }); o.n++; o.ok += e[2]; });
   const ws = Object.keys(wk).map(Number).sort((a, b) => a - b).slice(-6);
   if (ws.length) c.appendChild(el('div', 'qd-weeks', ws.map(w => { const o = wk[w], p = Math.round(100 * o.ok / o.n); return '<div class="qd-wk"><div class="bar"><i style="height:' + Math.max(6, p) + '%"></i></div><b class="mono">' + p + '%</b><span class="small muted">' + fmtD((w * 7 - 3) * 86400000 + 43200000) + '</span><span class="small muted">' + o.n + ' resp.</span></div>'; }).join('')));
@@ -380,8 +427,14 @@ function rules(){
   const a = el('div', ''); a.appendChild(el('div', 'small muted', 'T em Dó')); a.appendChild(shapeNeck(KBY.C, 'TA')); two.appendChild(a);
   const t = el('div', ''); t.appendChild(el('div', 'small muted', 'Triângulo em Sol')); t.appendChild(shapeNeck(KBY.G, 'TE')); two.appendChild(t);
   b.appendChild(two);
-  b.appendChild(el('div', '', '<p><b>Tom menor.</b> Use o quadrado do relativo maior: a casa passa a ser o 6. Dó# menor mora no quadrado de Mi.</p><p><b>Trocas.</b> O 1 e o 4 podem dar lugar aos seus relativos (o 1 pelo 6, o 4 pelo 2) sem sair do tom.</p>'));
+  b.appendChild(el('div', '', '<p><b>Tom menor.</b> Use o quadrado do relativo maior: a casa passa a ser o 6 e a ordem vira 6 4 1 5. Dó# menor mora no quadrado de Mi.</p><p><b>Triângulo menor.</b> Tônica menor na corda Mi: o 4 fica na mesma casa, na corda de cima, o 5 duas casas à frente e o b6, três, fechadinho. Em Lá menor: Lá, Ré, Mi, Fá. O 5 costuma vir maior: é o som das Arábias, de flamenco.</p>'));
+  const mn = el('div', 'qd-two');
+  const m1 = el('div', ''); m1.appendChild(el('div', 'small muted', 'Triângulo menor em Lá menor')); m1.appendChild(shapeNeck(KBY.C, 'ME')); mn.appendChild(m1);
+  const m2 = el('div', ''); m2.appendChild(el('div', 'small muted', 'T de Dó com a casa no 6: Lá menor')); m2.appendChild(shapeNeck(KBY.C, 'RA')); mn.appendChild(m2);
+  b.appendChild(mn);
+  b.appendChild(el('div', '', '<p><b>Trocas.</b> O 1 e o 4 podem dar lugar aos seus relativos (o 1 pelo 6, o 4 pelo 2) sem sair do tom.</p>'));
   b.appendChild(el('div', 't-tbl', '<table><tr><th>Tom</th><th>1</th><th>5</th><th>6</th><th>4</th></tr>' + KEYS.map(k => '<tr><td><b>' + k.n + '</b></td>' + square(k).map(x => '<td>' + x.name + '</td>').join('') + '</tr>').join('') + '</table>'));
+  b.appendChild(el('div', 't-tbl', '<table><tr><th>Tom menor (1)</th><th>5</th><th>b6</th><th>4</th><th>Quadrado de</th></tr>' + KEYS.map(k => '<tr>' + msquare(k).map((x, i) => '<td>' + (i ? x.name : '<b>' + x.name + '</b>') + '</td>').join('') + '<td class="muted">' + k.n + '</td></tr>').join('') + '</table>'));
   d.appendChild(b); return d;
 }
 QD.onTab = function(id, prev){

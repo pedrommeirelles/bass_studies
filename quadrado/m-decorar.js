@@ -1,27 +1,34 @@
-/* Módulo 1: decorar os 12 quadrados (1 5 6 4).
-   Itens: d:sq:TOM (as 4 notas), d:fn:TOM (nota → função), d:rel:TOM (relativa menor). No baixo: dB:TOM. */
+/* Módulo 1: decorar os 12 quadrados (1 5 6 4) e, no tom menor de cada um, o triângulo menor (1 5 b6 4).
+   Itens: d:sq:TOM (as 4 notas), d:fn:TOM (nota → função), d:rel:TOM (relativa menor), d:tm:TOM (triângulo menor do relativo). No baixo: dB:TOM. */
 (function(){
 'use strict';
 const QD = window.QD, T = QD.T, D = QD.D, U = QD.U, A = QD.A;
 const KN = k => '<b>' + k.n + ' maior</b>';
+const MN = k => '<b>' + T.mkey(k).n + ' menor</b>';
 // Function and relative questions only open after the square of that key has been answered once.
 function ids(){
   const q = D.get(), out = [];
   T.KEYS.forEach(k => { out.push('d:sq:' + k.id); const it = q.it['d:sq:' + k.id]; if (it && it.b >= 1) out.push('d:fn:' + k.id, 'd:rel:' + k.id); });
   return out;
 }
-function study(box, k, go){
-  box.appendChild(U.el('p', 'qd-q', 'Quadrado novo: ' + KN(k)));
-  box.appendChild(U.el('div', 'qd-sqshow', T.square(k).map(x => '<div><i>' + x.d + ' · ' + x.fn + '</i><b>' + x.name + '</b></div>').join('')));
-  box.appendChild(U.el('p', 'small muted', 'Leia em voz alta na ordem 1 5 6 4. A relativa (6) é o único acorde menor.'));
-  box.appendChild(U.playBtn('Ouvir 1 5 6 4', () => A.seq(k, [1,5,6,4], { bass:true, count:false, drums:false, per:2, bpm:72 })));
+// The minor triangle of the relative key opens after the relative question. It is a side list: one new item per round.
+function mids(){
+  const q = D.get(), on = id => (q.it[id] || {}).b >= 1;
+  return T.KEYS.filter(k => on('d:sq:' + k.id) && on('d:rel:' + k.id)).map(k => 'd:tm:' + k.id);
+}
+function study(box, k, go, minor){
+  box.appendChild(U.el('p', 'qd-q', minor ? 'Triângulo menor novo: ' + MN(k) : 'Quadrado novo: ' + KN(k)));
+  box.appendChild(U.el('div', 'qd-sqshow', (minor ? T.msquare(k) : T.square(k)).map(x => '<div><i>' + x.l + ' · ' + (minor ? T.MFNS[x.d] : x.fn) + '</i><b>' + x.name + '</b></div>').join('')));
+  box.appendChild(U.el('p', 'small muted', minor ? T.mkey(k).n + ' menor mora no quadrado de ' + k.n + ': a casa é o 6. Leia em voz alta na ordem 1 5 b6 4. O 5 costuma vir maior.' : 'Leia em voz alta na ordem 1 5 6 4. A relativa (6) é o único acorde menor.'));
+  box.appendChild(U.playBtn(minor ? 'Ouvir 1 5 b6 4' : 'Ouvir 1 5 6 4', () => A.seq(k, [1,5,6,4], { minor, bass:true, count:false, drums:false, per:2, bpm:72 })));
   box.appendChild(U.btn('Agora de cabeça', 'primary qd-next qd-go', go));
 }
-function askSq(box, k, id, rep, next){
-  const sq = T.square(k), want = sq.map(x => x.nt.pc), got = [], t0 = Date.now();
+// The four notes of the square or, with minor, of the minor triangle of its relative key.
+function askSq(box, k, id, rep, next, minor){
+  const sq = minor ? T.msquare(k) : T.square(k), want = sq.map(x => x.nt.pc), got = [], t0 = Date.now(), labs = sq.map(x => x.l);
   QD.cur = { id, type:'sq', ans: want };
-  box.appendChild(U.el('p', 'qd-q', 'Quadrado de ' + KN(k) + ': marque as notas na ordem 1 5 6 4'));
-  const sl = U.slots(['1','5','6','4']); box.appendChild(sl);
+  box.appendChild(U.el('p', 'qd-q', (minor ? 'Triângulo menor de ' + MN(k) : 'Quadrado de ' + KN(k)) + ': marque as notas na ordem ' + labs.join(' ')));
+  const sl = U.slots(labs); box.appendChild(sl);
   const kb = U.notes(pc => { if (got.length >= 4) return; got.push(pc); sl.set(got.length - 1, T.PCN[pc].replace(/<i>.*<\/i>/, ''), 'on'); if (got.length === 4) check(); });
   box.appendChild(kb);
   const back = U.btn('Apagar', 'ghost', () => { if (!got.length || got.length >= 4) return; got.pop(); sl.set(got.length, null, ''); }); box.appendChild(back);
@@ -30,7 +37,7 @@ function askSq(box, k, id, rep, next){
     const ms = Date.now() - t0, ok = got.every((pc, i) => pc === want[i]);
     sq.forEach((x, i) => sl.set(i, x.name, got[i] === want[i] ? 'ok' : 'bad'));
     D.grade(id, ok, ms, got.join('.'), rep && ok);
-    U.fb(box, ok, T.sqText(k) + '. ' + (ok ? (ms < 7000 ? 'Saiu rápido.' : 'Certo, ainda devagar: a meta é responder sem pensar.') : 'Leia em voz alta antes de seguir.'), () => next(ok));
+    U.fb(box, ok, (minor ? T.msqText(k) + '. A casa é o 6 do quadrado de ' + k.n + '. ' : T.sqText(k) + '. ') + (ok ? (ms < 7000 ? 'Saiu rápido.' : 'Certo, ainda devagar: a meta é responder sem pensar.') : 'Leia em voz alta antes de seguir.'), () => next(ok));
   }
 }
 function askFn(box, k, id, rep, next){
@@ -62,7 +69,7 @@ function askRel(box, k, id, rep, next){
   }
 }
 function sem(host, n, done){
-  const base = D.queue(ids(), n, 3), list = [], seen = {};
+  const base = D.queue(ids(), n, 3, mids()), list = [], seen = {};
   if (!base.length){ done({ n:0, ok:0 }); return; }
   while (list.length < n) base.forEach(id => { if (list.length < n) list.push(id); });
   U.loop(host, n, (h, i, next) => {
@@ -70,8 +77,9 @@ function sem(host, n, done){
     const box = U.el('div', 'qd-box'); h.appendChild(box); seen[id] = 1;
     // A missed item comes back a few questions later in the same round.
     const nx = ok => { if (!ok){ list.splice(Math.min(list.length, i + 3), 0, id); list.length = n; } next(ok); };
-    const ask = () => { box.innerHTML = ''; (p[1] === 'sq' ? askSq : p[1] === 'fn' ? askFn : askRel)(box, k, id, rep, nx); };
-    if (isNew && p[1] === 'sq'){ QD.cur = { id, type:'study' }; study(box, k, ask); } else ask();
+    const notes = p[1] === 'sq' || p[1] === 'tm', minor = p[1] === 'tm';
+    const ask = () => { box.innerHTML = ''; (notes ? askSq : p[1] === 'fn' ? askFn : askRel)(box, k, id, rep, nx, minor); };
+    if (isNew && notes){ QD.cur = { id, type:'study' }; study(box, k, ask, minor); } else ask();
   }, done);
 }
 function com(host, n, done){
@@ -93,6 +101,6 @@ function com(host, n, done){
     h.appendChild(U.rate3(r => { D.rate('dB:' + k.id, r); next(r >= 2); }));
   }, done);
 }
-QD.reg({ id:'decorar', n:'Decorar os quadrados', sub:'As 4 notas de cada tom, na ordem 1 5 6 4', sem, com, free:{ sem:10, com:5 },
-  status(){ const q = D.get(), seen = T.KEYS.filter(k => q.it['d:sq:' + k.id]).length, firm = T.KEYS.filter(k => (q.it['d:sq:' + k.id] || {}).b >= 3).length; return seen ? firm + ' de 12 firmes · ' + seen + ' de 12 apresentados' : 'Começa por Dó, Mi e Fá'; } });
+QD.reg({ id:'decorar', n:'Decorar os quadrados', sub:'As 4 notas de cada tom, na ordem 1 5 6 4, e depois o triângulo menor (1 5 b6 4)', sem, com, free:{ sem:10, com:5 }, ids, mids,
+  status(){ const q = D.get(), seen = T.KEYS.filter(k => q.it['d:sq:' + k.id]).length, firm = T.KEYS.filter(k => (q.it['d:sq:' + k.id] || {}).b >= 3).length, tm = T.KEYS.filter(k => q.it['d:tm:' + k.id]).length; return seen ? firm + ' de 12 firmes · ' + seen + ' de 12 apresentados' + (tm ? ' · ' + tm + ' de 12 no menor' : '') : 'Começa por Dó, Mi e Fá'; } });
 })();
