@@ -350,6 +350,152 @@ t('saídas: níveis, critério de avanço e linhas do painel', () => {
   assert.ok(S.rows().indexOf('acusa saída onde não houve') > 0);
   reset();
 });
+t('forma: parte A, parte B e a música compasso a compasso', () => {
+  const F = QD.mods.forma, S = QD.mods.saidas, pr = F.pairs(), rot = (a, r) => a.slice(r).concat(a.slice(0, r));
+  assert.deepStrictEqual(F.forms, ['AAB','AABA']);
+  // part A is a loop of T.LOOPS that opens at home; part B is another one, that opens on the 4 or on the 6
+  pr.forEach(([a, b]) => {
+    assert.ok(S.pool.indexOf(a) >= 0 && a[0] === 1); assert.ok(T.LOOPS.indexOf(b) >= 0 && (b[0] === 4 || b[0] === 6));
+    for (let r = 0; r < 4; r++) assert.notDeepStrictEqual(rot(a, r), b, 'a parte B nunca é o loop da parte A começado em outro compasso');
+  });
+  assert.strictEqual(new Set(pr.map(p => p.join('|'))).size, pr.length);
+  const bs = T.LOOPS.filter(l => l[0] === 4 || l[0] === 6), out = [];
+  S.pool.forEach(a => bs.forEach(b => { if (!pr.some(p => p[0] === a && p[1] === b)) out.push(a.join('') + ' ' + b.join('')); }));
+  assert.strictEqual(bs.length, 7); assert.strictEqual(pr.length, 44);
+  assert.deepStrictEqual(out, ['1564 6415','1564 4156','1645 6451','1645 4516','1654 4165'], 'só ficam de fora os pares em que B é A girado');
+  assert.ok(pr.some(p => p.join('|') === '1,5,6,4|4,5,1,6'), 'o exemplo do guia: A: 1 5 6 4 | B: 4 5 1 6');
+  assert.strictEqual(new Set(pr.map(p => p[0])).size, 7); assert.strictEqual(new Set(pr.map(p => p[1])).size, 7);
+  T.KEYS.forEach(k => pr.forEach(([a, b]) => F.forms.forEach(form => {
+    const sg = F.gen({ k, form, a, b }), tl = F.line(sg);
+    assert.strictEqual(sg.k, k); assert.strictEqual(sg.form, form); assert.deepStrictEqual(sg.secs, form.split('')); assert.strictEqual(sg.bpm, 88); assert.deepStrictEqual(sg.heard, {}); assert.strictEqual(sg.pos, 0);
+    // the parts come in the item format of the exits module
+    assert.deepStrictEqual(sg.A, S.pure(a)); assert.deepStrictEqual(sg.B, S.pure(b)); assert.strictEqual(sg.A.lp, a); assert.strictEqual(sg.B.lp, b);
+    assert.strictEqual(tl.length, 4 * form.length);
+    tl.forEach((x, p) => { const s = Math.floor(p / 4), i = p % 4, pt = form[s], d = (pt === 'A' ? a : b)[i]; assert.deepStrictEqual(x, { p, s, part: pt, i, d, l: String(d), key: pt + i }); });
+    // the form in degrees, as it is shown and as it goes to the log
+    assert.strictEqual(F.cifra(sg), 'A: ' + a.join(' ') + ' | B: ' + b.join(' ')); assert.strictEqual(F.tag(sg), form + ' ' + a.join('') + '|' + b.join(''));
+  })));
+  const eg = F.gen({ k: T.KBY.C, form:'AABA', a:[1,5,6,4], b:[4,5,1,6] });
+  assert.strictEqual(F.cifra(eg), 'A: 1 5 6 4 | B: 4 5 1 6'); assert.strictEqual(F.tag(eg), 'AABA 1564|4516');
+  assert.strictEqual(F.line(eg).map(x => x.d).join(''), '1564156445161564'); assert.strictEqual(F.line(eg).map(x => x.part).join(''), 'AAAAAAAABBBBAAAA');
+  // random songs: a pair of the list, never the same key or the same pair twice in a row, both forms and both openings of part B
+  let pk = '', pp = ''; const fs2 = new Set(), bo = new Set();
+  for (let i = 0; i < 400; i++){
+    const sg = F.gen(), id = sg.A.lp.join('') + sg.B.lp.join('');
+    assert.ok(pr.some(p => p[0] === sg.A.lp && p[1] === sg.B.lp) && T.KEYS.indexOf(sg.k) >= 0); assert.ok(sg.k.id !== pk && id !== pp);
+    pk = sg.k.id; pp = id; fs2.add(sg.form); bo.add(sg.B.lp[0]);
+  }
+  assert.strictEqual(fs2.size, 2); assert.strictEqual(bo.size, 2);
+  // a part may carry an exit of the exits module: its labels and its chords go into the song
+  const it = S.by.bVII.items[0], ex = F.gen({ k: T.KBY.C, form:'AAB', a: it });
+  assert.strictEqual(ex.A, it); assert.ok(pr.some(p => p[0] === it.lp && p[1] === ex.B.lp)); assert.strictEqual(F.cifra(ex).indexOf('A: 1 5 b7 4 | B: '), 0);
+  assert.deepStrictEqual(F.spec(ex).chords.slice(0, 8).map(c => c.pc), [0,7,10,5, 0,7,10,5]);
+});
+t('forma: áudio da música inteira, de um trecho e da base em loop', () => {
+  const F = QD.mods.forma, sg = F.gen({ k: T.KBY.C, form:'AABA', a:[1,5,6,4], b:[4,5,1,6] });
+  // the whole song once, after the count-in, and a bar of rest at home that is not part of the form
+  const sp = F.spec(sg, { end:true });
+  assert.strictEqual(sp.beats, 68); assert.strictEqual(sp.bpm, 88); assert.strictEqual(sp.bass, 1); assert.strictEqual(sp.times, 1); assert.ok(sp.drums && sp.count && !sp.loop);
+  assert.deepStrictEqual(sp.chords.map(c => c.pc), [0,7,9,5, 0,7,9,5, 5,7,0,9, 0,7,9,5, 0]);
+  assert.strictEqual(sp.chords.map(c => c.q).join(''), 'MMmMMMmMMMMmMMmMM');
+  assert.deepStrictEqual(sp.chords.map(c => c.n), [0,1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,-1]);
+  sp.chords.forEach((c, j) => { assert.strictEqual(c.at, 4 * j); assert.strictEqual(c.dur, 4); assert.ok(c.b == null); });
+  assert.strictEqual(F.spec(sg).beats, 64); assert.strictEqual(F.spec(sg).chords.length, 16);
+  // a stretch: from the bar where the music stopped last up to the next stop
+  const seg = F.spec(sg, { from: 8, to: 12 });
+  assert.strictEqual(seg.beats, 16); assert.ok(seg.count && !seg.loop); assert.deepStrictEqual(seg.chords.map(c => [c.at, c.n, c.pc]), [[0,8,5],[4,9,7],[8,10,0],[12,11,9]]);
+  // the change, heard after the answer: one bar before the stop and two from it on, without the count-in
+  const tr = F.spec(sg, { from: 7, to: 10, count:false });
+  assert.strictEqual(tr.count, false); assert.deepStrictEqual(tr.chords.map(c => [c.n, c.d]), [[7,4],[8,4],[9,5]]);
+  // playing along: the form goes round, without the bass and without the rest
+  const lp = F.spec(F.gen({ k: T.KBY.E, form:'AAB', a:[1,4,1,5], b:[6,5,4,5] }), { loop:true, bass:false });
+  assert.strictEqual(lp.beats, 48); assert.ok(lp.loop); assert.strictEqual(lp.bass, 0); assert.deepStrictEqual(lp.chords.map(c => c.d), [1,4,1,5, 1,4,1,5, 6,5,4,5]); assert.ok(lp.chords.every(c => c.n >= 0));
+  // in every key the chords are the ones of the square, each with the quality of its degree
+  const degs = [1,6,4,5, 1,6,4,5, 4,1,5,6];
+  T.KEYS.forEach(k => F.spec(F.gen({ k, form:'AAB', a:[1,6,4,5], b:[4,1,5,6] })).chords.forEach((c, j) => { assert.strictEqual(c.pc, T.deg(k, degs[j]).pc); assert.strictEqual(c.q, T.TQ[degs[j] - 1]); assert.strictEqual(c.d, degs[j]); }));
+  assert.strictEqual(F.spec(F.gen({ bpm: 96 })).bpm, 96);
+});
+t('forma: a previsão nunca pergunta um compasso que ainda não foi ouvido', () => {
+  const F = QD.mods.forma, ALL = ['A0','A1','A2','A3','B0','B1','B2','B3'], set = l => { const o = {}; l.forEach(x => { o[x] = 1; }); return o; };
+  const cases = [[], ALL.slice(0, 4), ALL.slice(4), ALL, ['A0','B0'], ['A3','B1','B2']];
+  F.pairs().forEach(([a, b]) => F.forms.forEach(form => {
+    const sg = F.gen({ form, a, b }), tl = F.line(sg), n = tl.length;
+    cases.forEach(c => { for (let from = 0; from < n; from++){
+      const heard = set(c), got = F.stops(sg, from, heard);
+      assert.deepStrictEqual(heard, set(c), 'a lista do que foi ouvido não é alterada');
+      // a stop is fair when the bar that comes next has sounded: in an earlier playback, or between the start and the stop
+      const fair = p => c.indexOf(tl[p].key) >= 0 || tl.slice(from, p).some(x => x.key === tl[p].key);
+      for (let p = 0; p < n; p++) assert.strictEqual(got.indexOf(p) >= 0, p > from && fair(p), form + ' [' + c.join(' ') + '] de ' + from + ' até ' + p);
+    } });
+    // first listening, from the top: the repeat of part A and, in AABA, its return. Never a bar of part B.
+    assert.deepStrictEqual(F.stops(sg, 0, {}), form === 'AAB' ? [4,5,6,7] : [4,5,6,7,12,13,14,15]);
+    assert.deepStrictEqual(F.stops(sg, 0), F.stops(sg, 0, {}));
+    // the entry of part B waits until part B has been heard
+    assert.ok(F.stops(sg, 0, set(ALL.slice(0, 4))).every(p => tl[p].part === 'A')); assert.ok(F.stops(sg, 0, set(['B0'])).indexOf(8) >= 0);
+    // with the whole song heard, every bar after the first may be asked
+    assert.deepStrictEqual(F.stops(sg, 0, set(ALL)), tl.slice(1).map(x => x.p));
+    assert.deepStrictEqual(F.stops(sg, n - 1, set(ALL)), [], 'depois do último compasso não há o que perguntar');
+    assert.strictEqual(F.kind(tl, 4), 'AA'); assert.strictEqual(F.kind(tl, 8), 'AB'); if (form === 'AABA') assert.strictEqual(F.kind(tl, 12), 'BA');
+    [1,2,3,5,7,9,11].forEach(p => assert.strictEqual(F.kind(tl, p), 'in'));
+  }));
+  // a round as on screen: each stop is chosen from what has been heard, the music plays up to it and the next stretch goes on from there
+  let asked = 0, edge = 0, chg = 0;
+  for (let r = 0; r < 600; r++){
+    const sg = F.gen(), tl = F.line(sg); if (r % 2) ALL.forEach(x => { sg.heard[x] = 1; });   // half of the songs were heard whole in the dictation
+    for (let q = 0; q < 6; q++){
+      const before = sg.pos, p = F.stop(sg), from = sg.pos;
+      assert.ok(from === before || from === 0); assert.ok(p > from && p < tl.length);
+      if (!(r % 2) && !q) assert.ok(tl[p].part === 'A' && p >= 4, 'sem ter ouvido a música, só a repetição e a volta da parte A');
+      for (let j = from; j < p; j++) sg.heard[tl[j].key] = 1;
+      assert.ok(sg.heard[tl[p].key], 'o compasso perguntado já soou');
+      if (r % 2 && !from){ asked++; if (!tl[p].i) edge++; if (F.kind(tl, p) === 'AB' || F.kind(tl, p) === 'BA') chg++; }
+      sg.pos = p;
+    }
+  }
+  // most stops come where a part ends, and the real changes (A to B, B to A) more often than the repeat of part A
+  assert.ok(asked >= 300 && edge > asked * 0.65 && chg > edge - chg, [asked, edge, chg].join(' '));
+});
+t('forma: passos da rodada, com a memória depois de outras perguntas', () => {
+  const F = QD.mods.forma, txt = n => F.plan(n).map(x => x.t + x.s).join(' ');
+  assert.deepStrictEqual([0, 1, 2, 3, 4, 5].map(txt), ['', 'd1', 'd1 p1', 'd1 p1 m1', 'd1 p1 p1 m1', 'd1 p1 p1 p1 m1']);
+  assert.strictEqual(txt(6), 'd1 p1 d2 p2 m1 m2'); assert.strictEqual(txt(8), 'd1 p1 p1 d2 p2 p2 m1 m2'); assert.strictEqual(txt(10), 'd1 p1 p1 d2 p2 m1 d3 p3 m2 m3');
+  for (let n = 3; n <= 40; n++){
+    const pl = F.plan(n), songs = Array.from(new Set(pl.map(x => x.s)));
+    assert.strictEqual(pl.length, n); assert.deepStrictEqual(songs, songs.map((s, i) => i + 1));
+    songs.forEach(s => {
+      // each song: the dictation, one to three predictions and the memory
+      assert.ok(/^dp{1,3}m$/.test(pl.filter(x => x.s === s).map(x => x.t).join('')), n + ', música ' + s);
+      const iM = pl.findIndex(x => x.s === s && x.t === 'm'), mid = pl.slice(pl.findIndex(x => x.s === s && x.t === 'd') + 1, iM);
+      assert.ok(mid.length >= 1, 'a memória vem depois de outras perguntas');
+      // with another song after it, that one is heard before this one is written again
+      if (s < songs.length) assert.ok(mid.some(x => x.s === s + 1 && x.t === 'd') && mid.some(x => x.s === s + 1 && x.t === 'p'), n + ', música ' + s);
+    });
+  }
+  // the guided session asks three: one whole song. A free round has two songs.
+  assert.strictEqual(QD.plans.sem.find(b => b[0] === 'forma')[2], 3); assert.strictEqual(QD.plans.com.find(b => b[0] === 'forma')[2], 1);
+  assert.strictEqual(txt(F.free.sem), 'd1 p1 p1 d2 p2 p2 m1 m2'); assert.strictEqual(F.free.com, 2);
+});
+t('forma: a forma vai junto no registro da avaliação; linhas do painel e resumo', () => {
+  reset();
+  const F = QD.mods.forma;
+  assert.strictEqual(F.rows(), ''); assert.strictEqual(F.status(), 'Uma música, três passos: ditado, previsão e memória');
+  // with the bass, the one-tap rating keeps what was played after the rating
+  D.rate('fB:AABA', 3, 'AABA 1564|4516');
+  assert.deepStrictEqual(D.get().log[0].slice(1), ['fB:AABA', 1, 0, 'r3 AABA 1564|4516']); assert.deepStrictEqual([D.get().st['fB:AABA'].r, D.get().st['fB:AABA'].n], [3, 1]);
+  D.rate('fB:AABA', 1, 'AABA 1645|6545'); assert.deepStrictEqual(D.get().log[1].slice(1), ['fB:AABA', 0, 0, 'r1 AABA 1645|6545']); assert.strictEqual(D.get().st['fB:AABA'].n, 2);
+  D.rate('dB:C', 2); assert.strictEqual(D.get().log[2][4], 'r2', 'sem nota, a avaliação continua como era');
+  assert.strictEqual(F.rows(), '', 'a avaliação no baixo não entra na tabela de ouvido');
+  const now = Date.now();
+  BS.commit(d => { d.quad.log.push([now - 90, 'f:d:AABA', 1, 900, 'AABA 1564|4516 1564|4516'], [now - 80, 'f:d:AAB', 0, 900, 'AAB 1645|6545 1645|6445'], [now - 70, 'f:p:AB', 0, 900, 'AAB 1645|6545 9:1'],
+    [now - 60, 'f:p:AB', 0, 900, 'AABA 1564|4516 9:1'], [now - 50, 'f:p:AA', 1, 900, 'AABA 1564|4516 5:1'], [now - 40, 'f:p:in', 0, 900, 'AABA 1564|4516 11:5'], [now - 30, 'f:m:AABA', 1, 900, 'AABA 1564|4516 1564|4516']); });
+  const rows = F.rows().split('</tr>').filter(Boolean).map(r => r.replace(/<\/t[dh]>/g, '|').replace(/<[^>]+>/g, ''));
+  assert.deepStrictEqual(rows, ['Forma e previsão|', 'Ditado da forma|50% de 2|erra mais: forma AAB|', 'Previsão|25% de 4|erra mais: a entrada da parte B|', 'Memória da forma|100% de 1||']);
+  assert.strictEqual(F.status(), 'Ditado 50% · previsão 25% · memória 100%');
+  reset();
+  BS.commit(d => { d.quad.log.push([now - 20, 'f:p:BA', 0, 900, 'AABA 1564|4516 13:4'], [now - 10, 'f:p:AA', 0, 900, 'AABA 1564|4516 5:5'], [now - 5, 'f:p:BA', 0, 900, 'AABA 1564|4516 13:5']); });
+  assert.ok(F.rows().indexOf('erra mais: a volta da parte A') > 0); assert.strictEqual(F.status(), 'Previsão 0%');
+  reset();
+});
 t('dados: caixas, fila e critério de avanço', () => {
   reset();
   D.grade('d:sq:C', true, 3000, '0.7.9.5');
@@ -375,14 +521,14 @@ t('dados: normalização e mescla entre aparelhos', () => {
   const r = QD.merge(a, { rz:15 }); assert.ok(!r.it.x && !r.log.length && !r.ses.length, 'zerar num aparelho apaga o que veio antes');
 });
 t('módulos registrados com os dois modos', () => {
-  // course order on the home screen, even though m-menor.js and m-saidas.js load after m-cores.js
-  assert.deepStrictEqual(QD.order, ['decorar','desenhos','sensacoes','menor','saidas','cores']);
-  assert.ok(FILES.indexOf('m-menor.js') > FILES.indexOf('m-cores.js') && FILES.indexOf('m-saidas.js') === FILES.length - 1);
+  // course order on the home screen, even though m-menor.js, m-saidas.js and m-forma.js load after m-cores.js
+  assert.deepStrictEqual(QD.order, ['decorar','desenhos','sensacoes','menor','saidas','forma','cores']);
+  assert.ok(FILES.indexOf('m-menor.js') > FILES.indexOf('m-cores.js') && FILES.indexOf('m-forma.js') === FILES.length - 1 && FILES.indexOf('m-saidas.js') < FILES.indexOf('m-forma.js'));
   // guided sessions keep their size: 28 questions without the bass, 12 tasks with it
   assert.deepStrictEqual(Object.keys(QD.plans).map(p => QD.plans[p].reduce((s, b) => s + b[2], 0)), [28, 12]);
-  assert.deepStrictEqual(QD.plans.sem.map(b => b[0]), ['decorar','desenhos','sensacoes','menor','saidas']); assert.deepStrictEqual(QD.plans.com.map(b => b[0]), QD.plans.sem.map(b => b[0]));
-  // Sensações keeps ten questions, so a level there still passes with one mistake a day
-  assert.deepStrictEqual(QD.plans.sem.map(b => b[2]), [7, 5, 10, 3, 3]); assert.deepStrictEqual(QD.plans.com.map(b => b[2]), [3, 3, 2, 2, 2]);
+  assert.deepStrictEqual(QD.plans.sem.map(b => b[0]), ['decorar','desenhos','sensacoes','menor','saidas','forma']); assert.deepStrictEqual(QD.plans.com.map(b => b[0]), QD.plans.sem.map(b => b[0]));
+  // Sensações keeps ten questions, so a level there still passes with one mistake a day; Forma e previsão gets one whole song
+  assert.deepStrictEqual(QD.plans.sem.map(b => b[2]), [5, 4, 10, 3, 3, 3]); assert.deepStrictEqual(QD.plans.com.map(b => b[2]), [3, 3, 1, 2, 2, 1]);
   QD.order.forEach(id => { const m = QD.mods[id]; assert.ok(m.n && m.sub && typeof m.sem === 'function' && typeof m.com === 'function' && typeof m.status === 'function'); });
   Object.keys(QD.plans).forEach(p => QD.plans[p].forEach(b => assert.ok(QD.mods[b[0]] && QD.mods[b[0]][b[1]], b[0])));
 });

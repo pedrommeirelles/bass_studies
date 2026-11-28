@@ -122,8 +122,8 @@ function grade(id, ok, ms, ans, keep){
     const e = [now, id, ok ? 1 : 0, Math.round(ms || 0)]; if (ans != null) e.push(String(ans)); q.log.push(e);
   });
 }
-// One-tap rating with the bass in hand: 1 travei, 2 com esforço, 3 fluente.
-function rate(id, r){ const now = Date.now(); mut(q => { const o = q.st[id] || { n:0 }; q.st[id] = { r, n: (o.n || 0) + 1, t: now }; q.log.push([now, id, r >= 2 ? 1 : 0, 0, 'r' + r]); }); }
+// One-tap rating with the bass in hand: 1 travei, 2 com esforço, 3 fluente. note: what was played, kept in the log after the rating.
+function rate(id, r, note){ const now = Date.now(); mut(q => { const o = q.st[id] || { n:0 }; q.st[id] = { r, n: (o.n || 0) + 1, t: now }; q.log.push([now, id, r >= 2 ? 1 : 0, 0, 'r' + r + (note ? ' ' + note : '')]); }); }
 // Next items to ask: overdue first (weakest box first), then a few new ones in study order, then the weakest of the rest.
 // side: a second list (the minor-key items) that shares the overdue and the rest, but takes only one of the new places
 // per round while the main list still has new items, so the main list keeps its pace.
@@ -312,9 +312,10 @@ QD.reg = function(m){ QD.mods[m.id] = m; if (QD.order.indexOf(m.id) < 0) QD.orde
 const ST = { view:'home', run:null, clock:null };
 // Guided sessions: 28 questions without the bass (15 min) and 12 tasks with it (25 min).
 // Ten questions in Sensações let a level be passed with one mistake a day (90%). Tom menor and Dentro ou fora get three each
-// and pass a level with three right answers a day (PASS in those modules).
-const PLANS = { sem:[ ['decorar','sem',7], ['desenhos','sem',5], ['sensacoes','sem',10], ['menor','sem',3], ['saidas','sem',3] ],
-  com:[ ['decorar','com',3], ['desenhos','com',3], ['sensacoes','com',2], ['menor','com',2], ['saidas','com',2] ] };
+// and pass a level with three right answers a day (PASS in those modules). Forma e previsão gets three: one song, with its
+// dictation, one prediction and its memory. With the bass, a whole song takes the place of one of the loops of Sensações.
+const PLANS = { sem:[ ['decorar','sem',5], ['desenhos','sem',4], ['sensacoes','sem',10], ['menor','sem',3], ['saidas','sem',3], ['forma','sem',3] ],
+  com:[ ['decorar','com',3], ['desenhos','com',3], ['sensacoes','com',1], ['menor','com',2], ['saidas','com',2], ['forma','com',1] ] };
 function root(){ return document.getElementById('qd-root'); }
 function fmtD(ts){ const d = new Date(ts); return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0'); }
 function stopClock(){ if (ST.clock){ clearInterval(ST.clock); ST.clock = null; } }

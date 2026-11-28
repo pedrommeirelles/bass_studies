@@ -1,7 +1,7 @@
 """Teste de interface da aba Quadrado em navegador sem janela.
 Rodar na raiz do repositório: python3 tests/ui_test.py   (precisa de playwright com chromium)
-Percorre as sessões, todos os níveis de ouvido, o tom menor, as saídas do quadrado, o painel, as dúvidas, as outras abas, o áudio e a mescla de dados."""
-import http.server, json, os, socketserver, sys, threading
+Percorre as sessões, todos os níveis de ouvido, o tom menor, as saídas do quadrado, a forma e a previsão, o painel, as dúvidas, as outras abas, o áudio e a mescla de dados."""
+import http.server, json, os, re, socketserver, sys, threading
 from playwright.sync_api import sync_playwright
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -9,6 +9,9 @@ SHOTS = os.environ.get('QD_SHOTS', '')
 PORT = 8765
 # Free round of one module: first-child is "Sem baixo", last-child is "Com baixo".
 MOD = '.qd-mod[data-m="%s"] .qd-mod-b button:%s-child'
+# Forma e previsão only opens the answer when the music has stopped by itself: the test makes the song this fast and listens.
+FAST = 1200
+OPEN = '.qd-pad .qd-k:not([disabled])'
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -77,6 +80,15 @@ def answer(page, wrong=False):
         # The same branch answers the T pad and the minor triangle pad, where the b6 is data-d="6".
         for i, d in enumerate(ans):
             page.click('.qd-pad [data-d="%d"]' % ((4 if d != 4 else 6) if wrong and i == 0 else d))
+    elif t == 'next':
+        # Prediction: the pad is closed while the music plays. Stopping it by hand does not open it; listening to the end does.
+        if page.evaluate("QD.cur.song.bpm") < FAST:
+            page.click('.qd-play')
+            assert page.evaluate("document.querySelectorAll('%s').length" % OPEN) == 0, 'parar a música na mão não pode abrir a resposta'
+            page.evaluate("QD.cur.song.bpm = %d" % FAST)
+            page.click('.qd-play')
+        page.wait_for_selector(OPEN, timeout=20000)
+        page.click('.qd-pad [data-d="%d"]' % ((4 if ans[0] != 4 else 6) if wrong else ans[0]))
     else:
         raise AssertionError('tipo de pergunta desconhecido: %s' % t)
     fb = page.evaluate("document.querySelector('.qd-fb').className")
@@ -115,19 +127,23 @@ def main():
         assert page.evaluate(fits), 'a tela inicial transborda no celular'
         # A lista segue a ordem do curso, não a ordem de carga dos arquivos.
         order = page.evaluate("Array.from(document.querySelectorAll('.qd-mod')).map(e => e.dataset.m)")
-        assert order == ['decorar', 'desenhos', 'sensacoes', 'menor', 'saidas', 'cores'], order
+        assert order == ['decorar', 'desenhos', 'sensacoes', 'menor', 'saidas', 'forma', 'cores'], order
         shot(page, 'home')
 
-        # Sessão sem baixo: cinco blocos, respostas certas e erradas.
+        # Sessão sem baixo: seis blocos, respostas certas e erradas.
         page.click('.qd-big:first-child')
         assert page.evaluate(fits), 'a pergunta transborda no celular'
         seen = run_until_done(page)
         assert seen.get('study') and seen.get('sq') and seen.get('shape') and seen.get('home') and seen.get('pick'), seen
+        assert seen.get('fnN') == 2 and seen.get('next') == 1, seen
         q = page.evaluate("JSON.parse(JSON.stringify(BS.S.data.quad))")
         assert len(q['log']) >= 28 and len(q['ses']) == 1 and q['ses'][0]['mode'] == 'sem', (len(q['log']), q['ses'])
-        assert [(x['m'], x['n']) for x in q['ses'][0]['res']] == [('decorar', 7), ('desenhos', 5), ('sensacoes', 10), ('menor', 3), ('saidas', 3)], q['ses'][0]['res']
+        assert [(x['m'], x['n']) for x in q['ses'][0]['res']] == [('decorar', 5), ('desenhos', 4), ('sensacoes', 10), ('menor', 3), ('saidas', 3), ('forma', 3)], q['ses'][0]['res']
         assert len([e for e in q['log'] if e[1].startswith('n:1:')]) == 3
         assert len([e for e in q['log'] if e[1].startswith('x:1:')]) == 3
+        # Uma música inteira no bloco de forma: ditado, previsão e memória, as três respostas com a mesma forma.
+        fs = [e for e in q['log'] if e[1].startswith('f:')]
+        assert [e[1][:4] for e in fs] == ['f:d:', 'f:p:', 'f:m:'] and len(set(e[4].rsplit(' ', 1)[0] for e in fs)) == 1, fs
         page.click('.qd-back')
 
         # O progresso sobrevive a recarregar a página e a aba volta aberta.
@@ -145,6 +161,7 @@ def main():
         st = page.evaluate("Object.keys(BS.S.data.quad.st)")
         assert any(k.startswith('dB:') for k in st) and any(k.startswith('hB:') for k in st) and 's:c' in st, st
         assert len([k for k in st if k.startswith('nB:')]) == 2 and len([k for k in st if k.startswith('xB:')]) == 2, st
+        assert len([k for k in st if k.startswith('fB:')]) == 1, st
 
         # Todos os níveis de ouvido, um por rodada.
         levels = page.evaluate("QD.mods.sensacoes.levels.length")
@@ -280,6 +297,183 @@ def main():
         page.click('.qd-back')
         assert set(k[3:] for k in page.evaluate("Object.keys(BS.S.data.quad.st)") if k.startswith('xB:')) <= set(wb)
 
+        # Forma e previsão: duas músicas numa rodada. Ditado em duas linhas, previsão que só abre quando a música para sozinha,
+        # memória sem áudio e, com o baixo, a cifra que some depois da primeira volta.
+        F = "QD.mods.forma"
+        state = "(() => { const c = QD.cur, s = c.song; return { id: c.id, type: c.type, ans: c.ans, at: c.at, form: s.form, tag: %s.tag(s), pos: s.pos, bpm: s.bpm, heard: Object.keys(s.heard), line: %s.line(s).map(x => [x.key, x.part, x.l]) }; })()" % (F, F)
+        letters = "Array.from(document.querySelectorAll('.qd-blk i')).map(e => e.textContent.trim()).join('')"
+        cells = "Array.from(document.querySelectorAll('.qd-blk b')).map(e => e.textContent)"
+        last = "BS.S.data.quad.log[BS.S.data.quad.log.length - 1]"
+        page.click(MOD % ('forma', 'first'))
+        steps, tags, prev = [], {}, None
+        for i in range(8):
+            cur = page.evaluate(state)
+            prog = page.inner_text('.qd-prog')
+            no = int(prog.split('música ')[1][0])
+            kind = cur['id'].split(':')[1]
+            steps.append(kind + str(no))
+            assert prog.startswith('%d de 8 · música %d · %s' % (i + 1, no, {'d': 'ditado', 'p': 'previsão', 'm': 'memória'}[kind])), prog
+            assert page.evaluate(fits), 'forma e previsão, passo %d transborda' % (i + 1)
+            if kind == 'd':
+                tags[no] = cur['tag']
+                assert cur['type'] == 'fnN' and len(cur['ans']) == 8 and cur['ans'][0] == 1 and cur['ans'][4] in (4, 6), cur
+                assert cur['form'] in ('AAB', 'AABA') and len(cur['line']) == 4 * len(cur['form']) and cur['heard'] == [] and cur['pos'] == 0, cur
+                # O mapa mostra os blocos da música, sem letras e sem graus; as duas linhas esperam a parte A primeiro.
+                assert page.evaluate("document.querySelectorAll('.qd-blk').length") == len(cur['form']) and page.evaluate(letters) == '' and ''.join(page.evaluate(cells)) == ''
+                assert page.evaluate("document.querySelectorAll('.qd-line').length") == 2 and page.evaluate("document.querySelectorAll('.qd-line .qd-slot').length") == 8
+                assert page.evaluate("Array.from(document.querySelectorAll('.qd-slot')).map(e => e.classList.contains('now'))") == [True] + [False] * 7
+                assert page.evaluate("document.querySelector('.qd-play').getAttribute('aria-pressed')") == 'true', 'a música começa sozinha'
+                shot(page, 'forma-ditado')
+                if no == 1:
+                    # A primeira música é ouvida até o fim: o mapa acompanha e todos os compassos passam a contar como ouvidos.
+                    page.click('.qd-play')
+                    page.evaluate("QD.cur.song.bpm = %d" % FAST)
+                    page.click('.qd-play')
+                    page.wait_for_selector('.qd-blk b.now', timeout=8000)
+                    page.wait_for_function("document.querySelector('.qd-play').getAttribute('aria-pressed') === 'false'", timeout=20000)
+                    assert sorted(page.evaluate("Object.keys(QD.cur.song.heard)")) == ['A0', 'A1', 'A2', 'A3', 'B0', 'B1', 'B2', 'B3']
+                    assert page.evaluate("document.querySelectorAll('.qd-blk b.now').length") == 0, 'no descanso na casa o mapa fica sem marca'
+                    page.evaluate("QD.cur.song.bpm = 88")
+                    # Apagar volta uma casa, também de uma linha para a outra.
+                    for d in cur['ans'][:5]:
+                        page.click('.qd-pad [data-d="%d"]' % d)
+                    assert page.evaluate("Array.from(document.querySelectorAll('.qd-slot')).map(e => e.classList.contains('now')).indexOf(true)") == 5
+                    page.click('.qd-del')
+                    page.click('.qd-del')
+                    assert page.evaluate("Array.from(document.querySelectorAll('.qd-slot.on')).length") == 3
+                    assert page.evaluate("Array.from(document.querySelectorAll('.qd-slot')).map(e => e.classList.contains('now')).indexOf(true)") == 3
+                    typed = list(cur['ans'])
+                    for d in typed[3:]:
+                        page.click('.qd-pad [data-d="%d"]' % d)
+                else:
+                    # A segunda é respondida sem ouvir, com um compasso errado na parte B.
+                    typed = list(cur['ans'])
+                    typed[5] = 4 if typed[5] != 4 else 6
+                    for d in typed:
+                        page.click('.qd-pad [data-d="%d"]' % d)
+                ok = typed == cur['ans']
+                assert ('ok' in page.evaluate("document.querySelector('.qd-fb').className")) == ok
+                assert page.evaluate("document.querySelectorAll('.qd-line .qd-slot.ok').length") == (8 if ok else 7) and page.evaluate("document.querySelectorAll('.qd-line .qd-slot.bad').length") == (0 if ok else 1)
+                # A correção dá nome aos blocos e escreve a música inteira no mapa.
+                assert page.evaluate(letters) == cur['form'] and page.evaluate(cells) == [x[2] for x in cur['line']]
+                text = page.inner_text('.qd-fb')
+                assert 'Forma %s.' % cur['form'] in text and ' maior: ' in text and ('Você marcou' in text) == (not ok), text
+                entry = page.evaluate(last)
+                assert entry[1] == 'f:d:' + cur['form'] and entry[2] == (1 if ok else 0), entry
+                assert entry[4] == '%s %s|%s' % (cur['tag'], ''.join(map(str, typed[:4])), ''.join(map(str, typed[4:]))), entry
+                assert page.evaluate(fits), 'a correção do ditado transborda'
+                shot(page, 'forma-ditado-correcao')
+            elif kind == 'p':
+                at, line = cur['at'], cur['line']
+                assert cur['type'] == 'next' and cur['ans'] == [int(line[at][2])] and cur['tag'] == tags[no], cur
+                # A música segue de onde parou; se dali em diante não há o que perguntar, volta ao começo.
+                assert cur['pos'] in ((0, prev[1]) if prev and prev[0] == no else (0,)) and at > cur['pos'], (cur, prev)
+                assert ('continua de onde parou' if cur['pos'] else 'desde o começo') in page.inner_text('.qd-q')
+                # O compasso perguntado já soou: no ditado ou no trecho que toca agora.
+                assert line[at][0] in cur['heard'] or line[at][0] in [x[0] for x in line[cur['pos']:at]], cur
+                if no == 2 and not (prev and prev[0] == 2):
+                    assert not [k for k in cur['heard'] if k[0] == 'B'] and line[at][1] == 'A' and at >= 4, 'sem ter ouvido a parte B, só a repetição e a volta da parte A'
+                # Enquanto toca: sem mapa, sem cifra e com a resposta fechada.
+                assert page.evaluate("document.querySelectorAll('.qd-form').length") == 0 and page.evaluate("document.querySelectorAll('%s').length" % OPEN) == 0
+                assert page.evaluate("document.querySelector('.qd-play').getAttribute('aria-pressed')") == 'true' and page.inner_text('.qd-wait').startswith('Tocando.')
+                shot(page, 'forma-previsao')
+                # Parar na mão não abre a resposta. Ouvir de novo, até a música parar sozinha, abre.
+                page.click('.qd-play')
+                assert page.inner_text('.qd-wait').startswith('Parou antes da hora.') and page.evaluate("document.querySelectorAll('%s').length" % OPEN) == 0
+                assert page.inner_text('.qd-play') == 'Ouvir de novo'
+                page.evaluate("QD.cur.song.bpm = %d" % FAST)
+                page.click('.qd-play')
+                page.wait_for_selector(OPEN, timeout=20000)
+                assert page.inner_text('.qd-wait').startswith('Parou.') and page.evaluate("document.querySelectorAll('%s').length" % OPEN) == 4
+                heard = page.evaluate("Object.keys(QD.cur.song.heard)")
+                assert line[at][0] in heard and all(x[0] in heard for x in line[cur['pos']:at]), (cur, heard)
+                mark = cur['ans'][0] if i % 2 else (4 if cur['ans'][0] != 4 else 6)
+                page.click('.qd-pad [data-d="%d"]' % mark)
+                ok = mark == cur['ans'][0]
+                assert ('ok' in page.evaluate("document.querySelector('.qd-fb').className")) == ok
+                assert page.evaluate("document.querySelectorAll('.qd-pad .ok').length") == 1 and page.evaluate("document.querySelectorAll('.qd-pad .bad').length") == (0 if ok else 1)
+                # Depois da resposta, o mapa aparece com as letras dos blocos e só o compasso perguntado: a cifra inteira não volta à tela.
+                assert page.evaluate(letters) == cur['form'] and page.evaluate(cells) == [x[2] if j == at else '' for j, x in enumerate(line)]
+                assert page.evaluate("Array.from(document.querySelectorAll('.qd-blk b')).map(e => e.classList.contains('ask')).indexOf(true)") == at and page.evaluate("document.querySelectorAll('.qd-blk b.ask').length") == 1
+                assert page.evaluate("document.querySelectorAll('.qd-wait').length") == 0 and page.evaluate("Array.from(document.querySelectorAll('.qd-play')).map(b => b.textContent)") == ['Ouvir a troca']
+                text = page.inner_text('.qd-fb')
+                where = {'AA': 'a parte A repete', 'AB': 'entra a parte B', 'BA': 'a parte A volta', 'in': 'compasso da parte ' + line[at][1]}[cur['id'][4:]]
+                assert 'Era o %d' % cur['ans'][0] in text and where in text and ('Você marcou o %d' % mark in text) == (not ok) and 'Forma' not in text, text
+                entry = page.evaluate(last)
+                assert entry[1] == cur['id'] and entry[2] == (1 if ok else 0) and entry[4] == '%s %d:%d' % (cur['tag'], at + 1, mark), entry
+                assert page.evaluate("QD.cur.song.pos") == at
+                page.click('.qd-play')
+                assert page.evaluate("document.querySelector('.qd-play').getAttribute('aria-pressed')") == 'true'
+                assert page.evaluate(fits), 'a correção da previsão transborda'
+                shot(page, 'forma-previsao-correcao')
+                prev = (no, at)
+            else:
+                # Memória: a mesma música do ditado, sem nada para ouvir antes da resposta.
+                assert cur['type'] == 'fnN' and cur['tag'] == tags[no] and 'Sem ouvir' in page.inner_text('.qd-q') and 'música %d' % no in page.inner_text('.qd-q'), cur
+                assert page.evaluate("document.querySelectorAll('.qd-play').length") == 0 and page.evaluate("document.querySelectorAll('.qd-form').length") == 0
+                assert page.evaluate("document.querySelectorAll('.qd-line .qd-slot').length") == 8
+                shot(page, 'forma-memoria')
+                for d in cur['ans']:
+                    page.click('.qd-pad [data-d="%d"]' % d)
+                assert 'ok' in page.evaluate("document.querySelector('.qd-fb').className")
+                assert page.evaluate(letters) == cur['form'] and page.evaluate("document.querySelectorAll('.qd-play').length") == 1
+                entry = page.evaluate(last)
+                assert entry[1] == 'f:m:' + cur['form'] and entry[4] == '%s %s' % (cur['tag'], cur['tag'].split(' ')[1]), entry
+            # Each step of the round starts at the real tempo again.
+            page.evaluate("QD.cur.song.bpm = 88")
+            page.click('.qd-next')
+        assert steps == ['d1', 'p1', 'p1', 'd2', 'p2', 'p2', 'm1', 'm2'], steps
+        assert sorted(t.split(' ')[0] for t in tags.values()) == ['AAB', 'AABA'], 'as duas músicas da rodada têm formas diferentes'
+        assert title(page) == 'Rodada registrada' and 'Forma e previsão: ' in page.inner_text('#qd-root')
+        page.click('.qd-back')
+        assert 'Ditado' in page.inner_text('.qd-mod[data-m="forma"] .qd-stat')
+        # O registro guarda a forma na resposta, nos três passos: a parte A abre na casa e a parte B, no 4 ou no 6.
+        fs = [e for e in page.evaluate("BS.S.data.quad.log") if e[1].startswith('f:')]
+        assert set(e[1][:4] for e in fs) == {'f:d:', 'f:p:', 'f:m:'} and all(re.match(r'^(AAB|AABA) 1[1456]{3}\|[46][1456]{3} \S+$', e[4]) and e[4].startswith(e[1][4:] + ' ' if e[1][2] != 'p' else 'A') for e in fs), fs
+        assert set(e[1][4:] for e in fs if e[1][2] == 'p') <= {'AA', 'AB', 'BA', 'in'}
+        # Com o baixo: a cifra fica na tela durante a primeira volta e some sozinha; o mapa continua mostrando onde a música está.
+        page.click(MOD % ('forma', 'last'))
+        cur = page.evaluate(state)
+        assert cur['id'] == 'fB:' + cur['form'] and cur['type'] == 'rate', cur
+        cif = page.evaluate("%s.cifra(QD.cur.song)" % F)
+        assert page.inner_text('.qd-cif') == cif and cif.startswith('A: 1 ') and ' | B: ' in cif
+        assert page.evaluate(letters) == cur['form'] and page.evaluate(cells) == [x[2] for x in cur['line']]
+        shot(page, 'forma-com-baixo')
+        page.evaluate("QD.cur.song.bpm = %d" % FAST)
+        page.click('.qd-play')
+        page.wait_for_selector('.qd-blk b.now', timeout=8000)
+        page.click('.qd-host button[aria-pressed]:not(.qd-play)')
+        assert page.evaluate("document.querySelector('.qd-host button[aria-pressed]:not(.qd-play)').textContent") == 'Baixo: ligado'
+        page.wait_for_function("document.querySelector('.qd-hide').textContent === 'Mostrar a cifra'", timeout=20000)
+        assert page.inner_text('.qd-cif') == 'A: · · · · | B: · · · ·' and ''.join(page.evaluate(cells)) == '' and page.evaluate(letters) == cur['form']
+        assert page.evaluate("document.querySelector('.qd-play').getAttribute('aria-pressed')") == 'true', 'a base continua em loop'
+        page.wait_for_selector('.qd-blk b.now', timeout=8000)
+        assert page.evaluate(fits), 'o modo com baixo de forma e previsão transborda'
+        shot(page, 'forma-com-baixo-sem-cifra')
+        page.click('.qd-hide')
+        assert page.inner_text('.qd-cif') == cif and page.evaluate(cells) == [x[2] for x in cur['line']] and page.inner_text('.qd-hide') == 'Esconder a cifra'
+        page.click('.qd-hide')
+        assert '·' in page.inner_text('.qd-cif')
+        page.click('.qd-rvk')
+        assert ' maior' in page.inner_text('.qd-reveal')
+        page.click('.qd-play')
+        assert run_until_done(page) == {'rate': 2}
+        page.click('.qd-back')
+        rated = [e for e in page.evaluate("BS.S.data.quad.log") if e[1].startswith('fB:')]
+        # Uma tarefa na sessão com baixo e duas agora: as duas formas avaliadas, com a forma tocada junto da nota.
+        assert set(k for k in page.evaluate("Object.keys(BS.S.data.quad.st)") if k.startswith('fB:')) == {'fB:AAB', 'fB:AABA'}
+        assert len(rated) == 3 and all(re.match(r'^r[13] %s 1[1456]{3}\|[46][1456]{3}$' % e[1][3:], e[4]) for e in rated), rated
+        # Sem áudio no navegador a previsão não fica presa: a parada aparece marcada no mapa e a resposta abre na hora.
+        page.evaluate("window.__ta = BS.taInit; BS.taInit = () => null;")
+        page.click(MOD % ('forma', 'first'))
+        answer(page)
+        at = page.evaluate("QD.cur.type === 'next' && QD.cur.at")
+        assert page.evaluate(cells).index('?') == at and page.evaluate("document.querySelectorAll('%s').length" % OPEN) == 4 and page.inner_text('.qd-wait').startswith('Sem áudio')
+        page.click('.qd-pad [data-d="%d"]' % page.evaluate("QD.cur.ans[0]"))
+        assert 'ok' in page.evaluate("document.querySelector('.qd-fb').className") and page.evaluate(cells)[at] != '?'
+        page.click('.qd-exit')
+        page.evaluate("BS.taInit = window.__ta; delete window.__ta;")
+
         # Cores de acorde: todos os níveis e o modo com baixo.
         for lv in range(page.evaluate("QD.mods.cores.levels.length")):
             page.evaluate("QD.D.setPf({ cl: %d }); QD.home();" % lv)
@@ -332,19 +526,21 @@ def main():
         page.click('.qd-dv >> text=Apagar')
         assert 'O triângulo vale' not in page.inner_text('#qd-root') and page.evaluate("BS.S.data.quad.dv[0].del") is True
 
-        # Painel e regras: grade dos tons menores, linhas do tom menor e das saídas, os quatro desenhos e a tabela das saídas.
+        # Painel e regras: grade dos tons menores, linhas do tom menor, das saídas e da forma, os quatro desenhos, a tabela das saídas e a regra da forma.
         page.click('.qd-more summary')
         assert page.evaluate("document.querySelectorAll('.qd-more .gk').length") == 12
         assert page.evaluate("document.querySelectorAll('.qd-more .gc.p1, .qd-more .gc.p2, .qd-more .gc.p3').length") >= 7
         assert 'começados' in page.inner_text('.qd-more summary')
         rows = page.evaluate("Array.from(document.querySelectorAll('#qd-root .t-tbl')[0].querySelectorAll('tr')).map(r => r.textContent)")
-        assert len(rows) == 16 and rows[5] == 'No tom menor' and rows[9].startswith('b6') and rows[10].startswith('5 menor ou maior'), rows
-        assert rows[11] == 'Saídas do quadrado' and [r.split('%')[0].rstrip('0123456789') for r in rows[12:]] == ['Dentro ou fora', 'Em que compasso', 'Que saída foi', 'Saídas avançadas'], rows
+        assert len(rows) == 20 and rows[5] == 'No tom menor' and rows[9].startswith('b6') and rows[10].startswith('5 menor ou maior'), rows
+        assert rows[11] == 'Saídas do quadrado' and [r.split('%')[0].rstrip('0123456789') for r in rows[12:16]] == ['Dentro ou fora', 'Em que compasso', 'Que saída foi', 'Saídas avançadas'], rows
+        assert rows[16] == 'Forma e previsão' and [r.split('%')[0].rstrip('0123456789') for r in rows[17:]] == ['Ditado da forma', 'Previsão', 'Memória da forma'], rows
         page.click('details.qd-rules summary')
         assert page.evaluate("document.querySelectorAll('.qd-rules .qd-neck').length") == 4
         assert page.evaluate("document.querySelectorAll('.qd-rules table').length") == 3
         exits = page.evaluate("Array.from(document.querySelectorAll('.qd-rules table')[2].querySelectorAll('tr')).map(r => Array.from(r.children).map(c => c.textContent))")
         assert len(exits) == 18 and exits[1] == ['2 menor', 'Rém', 'relativo do 4: a casa da sogra com cor menor'] and exits[5][:2] == ['b7 maior', 'Sib'], exits
+        assert 'Forma. Entenda a música em graus' in page.inner_text('.qd-rules') and 'A: 1 5 6 4 | B: 4 5 1 6' in page.inner_text('.qd-rules')
         shot(page, 'painel')
         assert page.evaluate(fits), 'o painel transborda no celular'
 
@@ -367,6 +563,7 @@ def main():
             mseq: A.seq(T.KBY.A, [1,6,4,5], { minor: true, bass: true }), mcad: A.cadence(T.KBY.F, [6], { minor: true, bass: true }), mphr: QD.mods.menor.phrase(T.KBY['F#'], [1,6,5,1], true, true) };
           const X = QD.mods.saidas; specs.xout = X.spec(T.KBY.G, X.by.bVII.items[0]); specs.xcmp = X.spec(T.KBY.Eb, X.by.iv.items[0], { cmp: true }); specs.xs2 = X.spec(T.KBY.D, X.by.s2.items[1], { loop: true });
           specs.xl7 = X.spec(T.KBY['F#'], X.by.l7.items[0], { loop: true }); specs.xped = X.spec(T.KBY.Bb, X.by.ped.items[2], { loop: true }); specs.xdim = X.spec(T.KBY.B, X.by.dim.items[0], { loop: true, bass: false });
+          const F = QD.mods.forma, fs = F.gen({ k: T.KBY.A, form: 'AABA' }); specs.fsong = F.spec(fs, { end: true }); specs.fseg = F.spec(fs, { from: 8, to: 13 }); specs.floop = F.spec(F.gen({ k: T.KBY.Eb, form: 'AAB' }), { loop: true, bass: false });
           for (const name of Object.keys(specs)) { const sp = specs[name]; const spb = 60 / sp.bpm; const off = new OfflineAudioContext(1, Math.ceil(44100 * (sp.beats * spb + 1.5)), 44100);
             const bus = off.createGain(); bus.connect(off.destination); const bb = off.createGain(); bb.gain.value = sp.bass ? 1 : 0; bb.connect(bus);
             BS.TA.ctx = off; A.sched(sp, 0.05, spb, { bus, bbus: bb, timers: [], stopped: false });
