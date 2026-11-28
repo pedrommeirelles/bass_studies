@@ -105,6 +105,28 @@ nav.tabs .seg { grid-template-columns:repeat(7,1fr); }
 .qd-pt { font-family:var(--mono); font-size:1.15rem; width:1.1em; text-align:center; }
 .qd-cif { font-size:1.08rem; font-weight:600; text-align:center; }
 .qd-nw { white-space:nowrap; }
+/* Músicas. Marathon: the scoreboard. Song sheet: the note that was picked, the parts of the song and the answer key. */
+.qd-pls { display:flex; flex-direction:column; gap:6px; }
+.qd-pl { display:flex; align-items:center; gap:8px; border-top:1px solid var(--line); padding-top:6px; }
+.qd-pl .gc { width:14px; height:14px; flex:none; }
+.qd-pl b { width:3.4em; flex:none; }
+.qd-pl span:not(.gc) { flex:1; min-width:0; }
+.qd-pl i { font-style:normal; font-size:.84rem; }
+.btn.qd-yt { align-self:flex-start; text-decoration:none; }
+.qd-n.sel { border-color:var(--accent); background:var(--accent-soft); }
+.qd-n.ok { border-color:var(--ok); background:var(--ok-soft); opacity:1; }
+.qd-n.bad { border-color:var(--bad); background:var(--bad-soft); opacity:1; }
+.qd-secs { display:flex; flex-wrap:wrap; gap:8px; }
+.qd-sec { min-height:44px; white-space:normal; line-height:1.15; }
+.qd-host .btn.qd-sec.ok { background:var(--ok-soft); border-color:var(--ok); opacity:1; }
+.qd-host .btn.qd-sec.bad { background:var(--bad-soft); border-color:var(--bad); opacity:1; }
+.qd-key { display:flex; flex-direction:column; gap:10px; }
+.qd-ks { display:flex; flex-direction:column; gap:4px; min-width:0; }
+.qd-ks i { font-style:normal; font-weight:600; font-size:.9rem; }
+.qd-kr { display:flex; flex-wrap:wrap; gap:4px; }
+.qd-kr b { min-width:34px; height:32px; padding:0 6px; border-radius:8px; background:var(--accent-soft); display:flex; align-items:center; justify-content:center; font-family:var(--mono); font-size:.95rem; }
+.qd-kr b.out { background:var(--warn-soft); box-shadow:inset 0 0 0 2px var(--warn); }
+.qd-src { overflow-wrap:anywhere; }
 .qd-sqshow { display:grid; grid-template-columns:repeat(4,1fr); gap:8px; }
 .qd-sqshow div { background:var(--surface-2); border-radius:10px; padding:8px 6px; text-align:center; display:flex; flex-direction:column; gap:2px; }
 .qd-sqshow i { font-style:normal; font-size:.72rem; color:var(--muted); }

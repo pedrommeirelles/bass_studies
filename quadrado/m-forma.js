@@ -226,6 +226,6 @@ function rule(){
   return w;
 }
 QD.reg({ id:'forma', n:'Forma e previsão', sub:'Parte A e parte B em graus: ditado, previsão da troca e memória', sem, com, free:{ sem:8, com:2 },
-  forms: FORMS, pairs, gen, line, spec, stops, stop, kind, plan, cifra, tag, rows, rule,
+  forms: FORMS, pairs, gen, line, spec, stops, stop, kind, plan, cifra, tag, map: fmap, rows, rule,
   status(){ const s = KD.map(x => { const a = D.acc('f:' + x[0] + ':', 20); return a.n ? x[2] + ' ' + Math.round(a.p * 100) + '%' : ''; }).filter(Boolean).join(' · '); return s ? s.charAt(0).toUpperCase() + s.slice(1) : 'Uma música, três passos: ditado, previsão e memória'; } });
 })();

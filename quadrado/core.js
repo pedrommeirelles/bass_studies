@@ -313,9 +313,10 @@ const ST = { view:'home', run:null, clock:null };
 // Guided sessions: 28 questions without the bass (15 min) and 12 tasks with it (25 min).
 // Ten questions in Sensações let a level be passed with one mistake a day (90%). Tom menor and Dentro ou fora get three each
 // and pass a level with three right answers a day (PASS in those modules). Forma e previsão gets three: one song, with its
-// dictation, one prediction and its memory. With the bass, a whole song takes the place of one of the loops of Sensações.
+// dictation, one prediction and its memory. With the bass, a whole song takes the place of one of the loops of Sensações,
+// and one song of the marathon (Músicas), which brings an exit of the same level, the place of one of the loops of Dentro ou fora.
 const PLANS = { sem:[ ['decorar','sem',5], ['desenhos','sem',4], ['sensacoes','sem',10], ['menor','sem',3], ['saidas','sem',3], ['forma','sem',3] ],
-  com:[ ['decorar','com',3], ['desenhos','com',3], ['sensacoes','com',1], ['menor','com',2], ['saidas','com',2], ['forma','com',1] ] };
+  com:[ ['decorar','com',3], ['desenhos','com',3], ['sensacoes','com',1], ['menor','com',2], ['saidas','com',1], ['forma','com',1], ['musicas','com',1] ] };
 function root(){ return document.getElementById('qd-root'); }
 function fmtD(ts){ const d = new Date(ts); return String(d.getDate()).padStart(2, '0') + '/' + String(d.getMonth() + 1).padStart(2, '0'); }
 function stopClock(){ if (ST.clock){ clearInterval(ST.clock); ST.clock = null; } }

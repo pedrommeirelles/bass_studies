@@ -496,6 +496,134 @@ t('forma: a forma vai junto no registro da avaliação; linhas do painel e resum
   assert.ok(F.rows().indexOf('erra mais: a volta da parte A') > 0); assert.strictEqual(F.status(), 'Previsão 0%');
   reset();
 });
+t('músicas reais: todo gabarito tem fonte, tom e acordes que o módulo sabe ler', () => {
+  const M = QD.mods.musicas, S = QD.mods.saidas, L = QD.songs;
+  assert.ok(Array.isArray(L) && L.length >= 5); assert.strictEqual(new Set(L.map(sg => sg.id)).size, L.length);
+  L.forEach(sg => {
+    const k = T.KBY[sg.k]; assert.ok(k, sg.id + ' tem tom'); assert.ok(sg.home === 1 || sg.home === 6, sg.id);
+    assert.ok(/^[a-z]{3,5}$/.test(sg.id) && sg.t && sg.by && sg.yr > 1900 && /^[\w-]{11}$/.test(sg.yt), sg.id);
+    // no song without its sources: the chart and the check against the recording
+    assert.ok(sg.src && typeof sg.src.c === 'string' && sg.src.c.length > 10 && typeof sg.src.g === 'string' && sg.src.g.length > 10, sg.id + ' sem fonte registrada');
+    assert.ok(Array.isArray(sg.ref) && sg.ref.length >= 1 && sg.ref.every(u => /^https:\/\/[\w.-]+\/\S+$/.test(u)), sg.id + ' sem endereço da cifra');
+    assert.ok(sg.src.g.indexOf(M.keyName(sg)) >= 0 || sg.src.g.indexOf('notas de ' + M.keyName(sg)) >= 0, sg.id + ': a conferência com a gravação diz o tom');
+    assert.ok(sg.secs.length >= 1 && new Set(sg.secs.map(x => x[0])).size === sg.secs.length);
+    sg.secs.forEach(([n, txt]) => txt.split('|').forEach(r => r.trim().split(/\s+/).forEach(tok => assert.ok(M.chord(tok), sg.id + ': acorde ' + tok))));
+    const ps = M.parse(sg), four = new Set(T.SQ.map(d => T.deg(k, d).pc)), key = new Set(T.MAJ.map(x => (k.pc + x) % 12));
+    assert.deepStrictEqual(ps.map(x => x.n), sg.secs.map(x => x[0]));
+    ps.forEach(x => {
+      assert.strictEqual(x.out, x.rows.some(r => r.some(c => c.why)));
+      x.rows.forEach(r => r.forEach(c => {
+        // the same rule as Dentro ou fora: root outside the four notes, a note outside the key or the bass away from the root
+        const e = S.evs(k, [c], 0)[0], root = !four.has(e.pc), nt = A.voice(e.pc, e.q).some(m => !key.has(m % 12)), bass = e.b != null && e.b !== e.pc;
+        assert.strictEqual(!!c.why, root || nt || bass, sg.id + ' ' + c.l); if (c.why) assert.ok({ root, note: nt, bass }[c.why], sg.id + ' ' + c.l);
+        assert.ok(c.d >= 1 && c.d <= 7 && c.l && S.names(k, { bars:[[c]] })[0]);
+      }));
+    });
+    // the home is the 1 of the square or, in a minor song, its 6; every song passes through it
+    const hn = M.homeNote(sg); assert.strictEqual(hn.pc, T.deg(k, sg.home).pc); assert.strictEqual(M.keyName(sg), hn.n + (sg.home === 6 ? ' menor' : ' maior'));
+    assert.ok(ps.some(x => x.rows.some(r => r.some(c => c.d === sg.home && !c.a))), sg.id + ' passa pela casa');
+  });
+  assert.ok(!/[\u2013\u2014]/.test(JSON.stringify(L)), 'sem travessões nos textos');
+  // the answer keys, read in the key of each song
+  const by = {}; L.forEach(sg => { by[sg.id] = sg; });
+  const names = id => M.parse(by[id]).map(x => x.rows.map(r => r.map(c => S.names(T.KBY[by[id].k], { bars:[[c]] })[0]).join(' ')).join(' | '));
+  const outs = id => M.parse(by[id]).map(x => x.out ? 1 : 0), exits = id => { const o = []; M.parse(by[id]).forEach(x => x.rows.forEach(r => r.forEach(c => { if (c.why) o.push(c.l + ':' + c.why + ':' + ((M.exitOf(c) || {}).id || '')); }))); return Array.from(new Set(o)); };
+  assert.deepStrictEqual(names('wowy'), ['Ré Lá Sim Sol']); assert.deepStrictEqual(outs('wowy'), [0]); assert.strictEqual(M.keyName(by.wowy), 'Ré maior');
+  assert.deepStrictEqual(names('wwc'), ['Ré Sim Sol Ré | Lá Sim Sol Ré', 'Ré Sim Sol Ré | Lá Sim Sol Ré | Ré Mim Sim Mim | Lá Sim Sol Ré', 'Sol']); assert.deepStrictEqual(outs('wwc'), [0, 1, 0]); assert.deepStrictEqual(exits('wwc'), ['2m:root:2m']);
+  assert.deepStrictEqual(names('sbm'), ['Lá Fá#m Ré Mi']); assert.deepStrictEqual(outs('sbm'), [0]);
+  assert.deepStrictEqual(names('dsb')[0], 'Mi Si Dó#m Lá | Mi Si Sol#m Lá'); assert.deepStrictEqual(outs('dsb'), [1, 0]); assert.deepStrictEqual(exits('dsb'), ['3m:root:3m']);
+  assert.deepStrictEqual(names('tmh'), ['Lá Fá#m Mi Ré Lá', 'Lá Mi Fá#m Ré | Lá Mi Ré Lá', 'Fá#m Mi Lá | Ré Lá Mi | Fá#m Sol Ré Lá | Mi']); assert.deepStrictEqual(outs('tmh'), [0, 0, 1]); assert.deepStrictEqual(exits('tmh'), ['b7:root:bVII']);
+  // a minor song lives in the square of its relative major, with the home on the 6; here the bass leaves the root on the last chord
+  assert.deepStrictEqual(names('zom'), ['Mim Dó Sol Ré/Fá#']); assert.deepStrictEqual(outs('zom'), [1]); assert.deepStrictEqual(exits('zom'), ['5/7:bass:']);
+  assert.strictEqual(M.keyName(by.zom), 'Mi menor'); assert.strictEqual(M.homeNote(by.zom).n, 'Mi'); assert.strictEqual(by.zom.k, 'G');
+  // the chart is usually written in Sol; the recording sounds half a step below
+  assert.deepStrictEqual(names('koh'), ['Fá# Dó# Si', 'Fá# Dó# Sol#m | Fá# Dó# Si']); assert.deepStrictEqual(outs('koh'), [0, 1]); assert.strictEqual(M.keyName(by.koh), 'Fá# maior');
+});
+t('músicas reais: acordes do gabarito no formato das saídas, nos 12 tons', () => {
+  const M = QD.mods.musicas, S = QD.mods.saidas;
+  assert.deepStrictEqual(M.chord('2m'), { d:2, q:'m', l:'2m' }); assert.deepStrictEqual(M.chord('6'), { d:6, q:'m', l:'6' }); assert.deepStrictEqual(M.chord('3M'), { d:3, q:'M', l:'3M' });
+  assert.deepStrictEqual(M.chord('b7'), { d:7, q:'M', l:'b7', a:-1 }); assert.deepStrictEqual(M.chord('1/3'), { d:1, q:'M', l:'1/3', b:{ d:3 } }); assert.deepStrictEqual(M.chord('4/b7'), { d:4, q:'M', l:'4/b7', b:{ d:7, a:-1 } });
+  assert.strictEqual(M.chord('7').q, 'd'); assert.strictEqual(M.chord('#4').a, 1);
+  ['', 'x', '8', '0', '2-5', 'm2', '1/', '1/8', '1 5'].forEach(tok => assert.strictEqual(M.chord(tok), null, tok));
+  T.KEYS.forEach(k => {
+    // the four chords of the square never leave it
+    T.SQ.forEach(d => assert.strictEqual(M.why(k, M.chord(String(d))), '', k.id + ' ' + d));
+    // every single-chord exit of the catalogue is read from its own label, with the same reason and the same name
+    S.exits.filter(x => x.ly !== 'C').forEach(x => {
+      const c = M.chord(x.s); assert.ok(c, x.id); assert.strictEqual(M.exitOf(c), x, x.id); assert.strictEqual(M.why(k, c), x.why, k.id + ' ' + x.id);
+      assert.strictEqual(S.names(k, { bars:[[c]] })[0], S.names(k, x.items[0])[x.items[0].bar], k.id + ' ' + x.id);
+    });
+    // a bass away from the root that is not in the catalogue still counts, and has no exit to its name
+    const inv = M.chord('5/7'); assert.strictEqual(M.why(k, inv), 'bass'); assert.strictEqual(M.exitOf(inv), undefined);
+    assert.strictEqual(M.why(k, M.chord('6M')), 'note'); assert.strictEqual(M.why(k, M.chord('7')), 'root');
+  });
+  assert.strictEqual(S.names(T.KBY.G, { bars:[[M.chord('5/7')]] })[0], 'Ré/Fá#'); assert.strictEqual(S.names(T.KBY.Eb, { bars:[[M.chord('b7')]] })[0], 'Réb');
+});
+t('músicas: maratona com saídas conforme o nível, um tom por música e o placar', () => {
+  reset();
+  const M = QD.mods.musicas, S = QD.mods.saidas, F = QD.mods.forma, AB = S.exits.filter(x => x.ly !== 'C'), CC = S.exits.filter(x => x.ly === 'C');
+  assert.strictEqual(M.full, 10); assert.deepStrictEqual(M.free, { sem:1, com:10 });
+  // level 1: half of the songs stay in the square; levels 2 and 3: always an exit of layers A and B; level 4: the advanced ones too
+  assert.deepStrictEqual([0, 1, 2, 3].map(lv => [M.pool(lv).list.length, M.pool(lv).pure]), [[10, 0.5], [10, 0], [10, 0], [17, 0]]);
+  assert.deepStrictEqual(M.pool(0).list, AB); assert.deepStrictEqual(M.pool(3).list, S.exits);
+  const seen = [0, 1, 2, 3].map(() => ({ pure:0, ab:0, c:0, forms:new Set(), bpm:new Set() }));
+  T.KEYS.forEach(k => [0, 1, 2, 3].forEach(lv => { for (let i = 0; i < 40; i++){
+    const sg = M.song(k, lv), x = sg.A.x && S.by[sg.A.x], o = seen[lv];
+    assert.strictEqual(sg.k, k); assert.ok(F.forms.indexOf(sg.form) >= 0); o.forms.add(sg.form); o.bpm.add(sg.bpm);
+    // part A opens at home and may carry the exit; part B opens on the 4 or on the 6 and stays in the square
+    assert.strictEqual(sg.A.lp[0], 1); assert.strictEqual(sg.A.labs[0], '1'); assert.ok(sg.B.lp[0] === 4 || sg.B.lp[0] === 6); assert.strictEqual(sg.B.x, null);
+    assert.ok(F.pairs().some(p => p[0] === sg.A.lp && p[1] === sg.B.lp));
+    if (!x){ o.pure++; assert.deepStrictEqual(sg.A, S.pure(sg.A.lp)); } else { assert.ok(x.items.indexOf(sg.A) >= 0); if (x.ly === 'C') o.c++; else o.ab++; }
+    assert.strictEqual(M.note(sg), F.tag(sg) + (x ? ' ' + x.id : ''));
+    // the backing to play along: the whole form going round, without the bass, starting at home
+    const sp = F.spec(sg, { loop:true, bass:false });
+    assert.ok(sp.loop && sp.bass === 0 && sp.count && sp.beats === 16 * sg.form.length && sp.bpm === sg.bpm); assert.ok(sp.chords.every(c => c.n >= 0 && c.n < 4 * sg.form.length));
+    assert.strictEqual(sp.chords[0].pc, k.pc); assert.strictEqual(sp.chords[0].q, 'M'); assert.strictEqual(sp.chords[0].at, 0);
+  } }));
+  assert.ok(seen[0].pure > 120 && seen[0].ab > 120 && !seen[0].c, 'nível 1: metade no quadrado, metade com saída');
+  [1, 2].forEach(lv => assert.ok(!seen[lv].pure && seen[lv].ab === 480 && !seen[lv].c, 'níveis 2 e 3: sempre uma saída das camadas A e B'));
+  assert.ok(!seen[3].pure && seen[3].ab > 100 && seen[3].c > 100, 'nível 4: entram as avançadas');
+  seen.forEach(o => { assert.strictEqual(o.forms.size, 2); assert.deepStrictEqual(Array.from(o.bpm).sort(), [80, 88, 96]); });
+  // each song of a round in its own key; with more songs than keys the list goes round
+  const ids = l => l.map(k => k.id);
+  assert.strictEqual(new Set(ids(M.keys(10))).size, 10); assert.strictEqual(new Set(ids(M.keys(12))).size, 12); assert.strictEqual(M.keys(1).length, 1);
+  const k14 = ids(M.keys(14)); assert.strictEqual(new Set(k14).size, 12); assert.deepStrictEqual(k14.slice(12), k14.slice(0, 2));
+  // the keys with the best ratings come last: a round of ten leaves them out
+  D.rate('uB:C', 3, 'AAB 1564|4516'); D.rate('uB:E', 3, 'AABA 15b74|4165 bVII'); D.rate('uB:F', 1, 'AAB 1645|6451');
+  for (let i = 0; i < 30; i++){ const l = ids(M.keys(10)); assert.ok(l.indexOf('C') < 0 && l.indexOf('E') < 0 && l.indexOf('F') === 9, l.join(' ')); }
+  assert.deepStrictEqual(ids(M.keys(12)).slice(9).sort(), ['C', 'E', 'F']);
+  assert.deepStrictEqual(D.get().log.map(e => e.slice(1)), [['uB:C', 1, 0, 'r3 AAB 1564|4516'], ['uB:E', 1, 0, 'r3 AABA 15b74|4165 bVII'], ['uB:F', 0, 0, 'r1 AAB 1645|6451']]);
+  assert.strictEqual(M.status(), 'Maratona: 3 de 12 tons tocados');
+  // the score of a whole marathon goes to the log: the best one is the highest share of the points
+  assert.strictEqual(M.best(), null);
+  const now = Date.now();
+  BS.commit(d => { d.quad.log.push([now - 300, 'uM:1', 0, 900, '18/30'], [now - 200, 'uM:2', 1, 900, '24/30'], [now - 100, 'uM:2', 1, 900, '21/30'], [now - 50, 'uM:1', 1, 900, 'x']); });
+  assert.deepStrictEqual(M.best(), { p:24, of:30, ts: now - 200 }); assert.strictEqual(M.status(), 'Maratona: melhor placar 24 de 30');
+  assert.strictEqual(M.rows(), '', 'a maratona é avaliada com um toque e não entra na tabela de ouvido');
+  // in the guided session with the bass, one song of the marathon takes the place of one loop of Dentro ou fora
+  assert.strictEqual(QD.plans.com.find(b => b[0] === 'musicas')[2], 1); assert.strictEqual(QD.plans.com.find(b => b[0] === 'saidas')[2], 1); assert.ok(!QD.plans.sem.some(b => b[0] === 'musicas'));
+  reset();
+});
+t('músicas reais: fila, registro da ficha, linhas do painel e resumo', () => {
+  reset();
+  const M = QD.mods.musicas, L = QD.songs, ids = l => l.map(sg => sg.id), all = ids(L);
+  assert.strictEqual(M.status(), 'Maratona de 10 bases e ' + L.length + ' músicas reais para caçar'); assert.strictEqual(M.rows(), '');
+  // never hunted first, in the order of the list; with more sheets than songs the list goes round
+  assert.deepStrictEqual(ids(M.queue(1)), all.slice(0, 1)); assert.deepStrictEqual(ids(M.queue(3)), all.slice(0, 3)); assert.deepStrictEqual(ids(M.queue(L.length + 2)), all.concat(all.slice(0, 2)));
+  // then the lowest ratings, and among equal ratings the oldest
+  D.rate('u:s:' + all[0], 3, 'saiu de primeira'); D.rate('u:s:' + all[1], 1); D.rate('u:s:' + all[2], 3);
+  BS.commit(d => { d.quad.st['u:s:' + all[0]].t -= 5000; });
+  assert.deepStrictEqual(ids(M.queue(L.length)), all.slice(3).concat([all[1], all[0], all[2]]));
+  assert.deepStrictEqual(D.get().log.map(e => e.slice(1)), [['u:s:' + all[0], 1, 0, 'r3 saiu de primeira'], ['u:s:' + all[1], 0, 0, 'r1'], ['u:s:' + all[2], 1, 0, 'r3']]);
+  assert.strictEqual(M.status(), 'Músicas reais: 3 de ' + L.length + ' caçadas');
+  D.rate('uB:Ab', 2, 'AAB 1564|4516'); assert.strictEqual(M.status(), 'Maratona: 1 de 12 tons tocados · músicas reais: 3 de ' + L.length + ' caçadas');
+  // the two marks of the sheet are corrected by the answer key and feed the panel
+  D.grade('u:k:wowy', true, 900, 2, true); D.grade('u:k:zom', false, 900, 7, true); D.grade('u:k:zom', false, 900, 11, true); D.grade('u:x:tmh', false, 900, '100', true);
+  assert.deepStrictEqual(Object.keys(D.get().it), [], 'as marcas da ficha não viram item de repetição espaçada');
+  const rows = M.rows().split('</tr>').filter(Boolean).map(r => r.replace(/<\/t[dh]>/g, '|').replace(/<[^>]+>/g, ''));
+  assert.deepStrictEqual(rows, ['Músicas reais|', 'Achar a casa|33% de 3|erra mais: Zombie|', 'Marcar onde foge|0% de 1|erra mais: Take Me Home, Country Roads|']);
+  reset();
+});
 t('dados: caixas, fila e critério de avanço', () => {
   reset();
   D.grade('d:sq:C', true, 3000, '0.7.9.5');
@@ -522,13 +650,16 @@ t('dados: normalização e mescla entre aparelhos', () => {
 });
 t('módulos registrados com os dois modos', () => {
   // course order on the home screen, even though m-menor.js, m-saidas.js and m-forma.js load after m-cores.js
-  assert.deepStrictEqual(QD.order, ['decorar','desenhos','sensacoes','menor','saidas','forma','cores']);
-  assert.ok(FILES.indexOf('m-menor.js') > FILES.indexOf('m-cores.js') && FILES.indexOf('m-forma.js') === FILES.length - 1 && FILES.indexOf('m-saidas.js') < FILES.indexOf('m-forma.js'));
+  assert.deepStrictEqual(QD.order, ['decorar','desenhos','sensacoes','menor','saidas','forma','musicas','cores']);
+  assert.ok(FILES.indexOf('m-menor.js') > FILES.indexOf('m-cores.js') && FILES.indexOf('m-saidas.js') < FILES.indexOf('m-forma.js'));
+  // the songs module comes last: it needs the exits and the form modules, and its answer keys (songs.js) before it
+  assert.ok(FILES.indexOf('m-musicas.js') === FILES.length - 1 && FILES.indexOf('songs.js') === FILES.length - 2 && FILES.indexOf('m-forma.js') < FILES.indexOf('songs.js'));
   // guided sessions keep their size: 28 questions without the bass, 12 tasks with it
   assert.deepStrictEqual(Object.keys(QD.plans).map(p => QD.plans[p].reduce((s, b) => s + b[2], 0)), [28, 12]);
-  assert.deepStrictEqual(QD.plans.sem.map(b => b[0]), ['decorar','desenhos','sensacoes','menor','saidas','forma']); assert.deepStrictEqual(QD.plans.com.map(b => b[0]), QD.plans.sem.map(b => b[0]));
-  // Sensações keeps ten questions, so a level there still passes with one mistake a day; Forma e previsão gets one whole song
-  assert.deepStrictEqual(QD.plans.sem.map(b => b[2]), [5, 4, 10, 3, 3, 3]); assert.deepStrictEqual(QD.plans.com.map(b => b[2]), [3, 3, 1, 2, 2, 1]);
+  assert.deepStrictEqual(QD.plans.sem.map(b => b[0]), ['decorar','desenhos','sensacoes','menor','saidas','forma']); assert.deepStrictEqual(QD.plans.com.map(b => b[0]), QD.plans.sem.map(b => b[0]).concat(['musicas']));
+  // Sensações keeps ten questions, so a level there still passes with one mistake a day; Forma e previsão gets one whole song.
+  // With the bass, the session ends with one song of the marathon, which took one of the two loops of Dentro ou fora.
+  assert.deepStrictEqual(QD.plans.sem.map(b => b[2]), [5, 4, 10, 3, 3, 3]); assert.deepStrictEqual(QD.plans.com.map(b => b[2]), [3, 3, 1, 2, 1, 1, 1]);
   QD.order.forEach(id => { const m = QD.mods[id]; assert.ok(m.n && m.sub && typeof m.sem === 'function' && typeof m.com === 'function' && typeof m.status === 'function'); });
   Object.keys(QD.plans).forEach(p => QD.plans[p].forEach(b => assert.ok(QD.mods[b[0]] && QD.mods[b[0]][b[1]], b[0])));
 });
