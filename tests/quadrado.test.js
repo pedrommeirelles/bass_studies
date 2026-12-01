@@ -875,8 +875,9 @@ t('progressões: a base de músicas, os dois selos e as âncoras', () => {
     const sp = P.songSpec(s); assert.ok(sp.beats > 0 && sp.chords.length >= 3 && sp.chords.every(c => c.q && c.pc >= 0 && c.pc < 12), s.id);
   });
   // two seals: "conferida" is only what has an answer key checked on the recording; everything else is "pela cifra"
-  const ver = L.filter(s => s.v); assert.deepStrictEqual(ver.map(s => s.app).sort(), QD.songs.map(sg => sg.id).sort());
-  ver.forEach(s => { const sg = QD.songs.find(x => x.id === s.app); assert.strictEqual(s.k, sg.k, s.id); assert.strictEqual(s.casa, sg.home, s.id); assert.strictEqual(s.yt, sg.yt); assert.ok(s.vg && s.vg === sg.src.g); });
+  // A checked song either points to its answer key in songs.js (app) or brings the video and what was heard in it (yt and vg) on its own line.
+  const ver = L.filter(s => s.v); assert.deepStrictEqual(ver.filter(s => s.app).map(s => s.app).sort(), QD.songs.map(sg => sg.id).sort());
+  ver.forEach(s => { assert.ok(s.yt && s.vg, s.id); if (!s.app) return; const sg = QD.songs.find(x => x.id === s.app); assert.strictEqual(s.k, sg.k, s.id); assert.strictEqual(s.casa, sg.home, s.id); assert.strictEqual(s.yt, sg.yt); assert.strictEqual(s.vg, sg.src.g); });
   L.filter(s => !s.v).forEach(s => assert.ok(!s.yt && !s.vg && !s.app, s.id));
   // the wheel of the letter in the key of the song; a variation plays its own degrees, a bar each, with the bass that the chord asks for
   const wy = L.find(s => s.id === 'a-with-or-without-you'), sw = P.songSpec(wy); assert.deepStrictEqual(sw.chords.map(c => c.pc), [2,9,11,7,2,9,11,7]);
