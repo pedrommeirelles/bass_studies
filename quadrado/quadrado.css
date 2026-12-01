@@ -1,6 +1,12 @@
 /* Aba Quadrado. Usa as variáveis de cor e as classes base (card, btn, chip, fb, fr) de index.html. */
-nav.tabs .seg { grid-template-columns:repeat(7,1fr); }
-@media (max-width:560px){ nav.tabs .seg { grid-template-columns:repeat(4,1fr); border-radius:18px; } }
+nav.tabs .seg { grid-template-columns:repeat(8,auto); }
+@media (max-width:560px){ nav.tabs .seg { grid-template-columns:repeat(4,auto); border-radius:18px; } }
+/* Versão da página no rodapé e aviso de publicação mais nova (versao.js). */
+.bs-ver { font-size:.74rem; color:var(--muted); text-align:center; margin:22px 0 0; }
+.bs-upd { position:fixed; left:12px; right:12px; bottom:calc(12px + env(safe-area-inset-bottom,0px)); z-index:19; max-width:560px; margin-inline:auto;
+  display:flex; flex-wrap:wrap; align-items:center; gap:8px; background:var(--surface); border:1px solid var(--line); border-radius:14px; padding:10px 12px; box-shadow:var(--shadow); }
+.bs-upd span { flex:1 1 100%; font-weight:600; font-size:.92rem; }
+.bs-upd .btn { flex:1 1 0; }
 
 .qd-lead { margin:0; font-size:1.02rem; }
 .qd-lead b { font-family:var(--mono); color:var(--accent); }
@@ -165,10 +171,8 @@ details.qd-rules summary { font-family:var(--display); font-weight:700; font-siz
 .qd-mod-t .st { font-weight:600; }
 .qd-mod-t .meta { color:var(--muted); font-size:.86rem; }
 
-/* Progressões: a segunda trilha da aba. O seletor fica no alto da tela inicial. */
-.qd-space { margin-bottom:14px; }
+/* Progressões: a segunda trilha, na aba ao lado. Usa o mesmo motor e os mesmos componentes do quadrado. */
 .qd-pmods .qd-mod-t, .qd-let .qd-mod-t { flex-basis:170px; }
-.qd-space .chip { flex:1 1 0; min-height:40px; }
 .qd-plet { display:flex; flex-wrap:wrap; gap:2px 14px; }
 .qd-plet span { white-space:nowrap; font-family:var(--mono); }
 .qd-lt { font-family:var(--mono); color:var(--accent); font-size:1.1rem; margin-right:4px; }

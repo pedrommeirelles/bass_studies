@@ -342,18 +342,18 @@ function fmtD(ts){ const d = new Date(ts); return String(d.getDate()).padStart(2
 function stopClock(){ if (ST.clock){ clearInterval(ST.clock); ST.clock = null; } }
 function startClock(node, t0){ stopClock(); const up = () => { const s = Math.floor((Date.now() - t0) / 1000); node.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }; up(); ST.clock = setInterval(up, 1000); }
 
-// Two trails share the tab: the square (q) and the progressions (p, in p-core.js). The choice is kept on the device.
-const LS_TRAIL = 'bass-studies-trail';
-function space(){ return QD.P && B() && B().lsGet(LS_TRAIL) === 'p' ? 'p' : 'q'; }
-function spaceBar(){
-  const w = el('div', 'chips qd-space'), s = space();
-  [['q','Quadrado'],['p','Progressões']].forEach(([id, n]) => { const b = B().chip(n, s === id, () => { B().lsSet(LS_TRAIL, id); home(); }, 'qd-sp'); b.dataset.sp = id; w.appendChild(b); });
-  return w;
-}
+// Two trails share this engine and its single root, each one in a tab of its own: the square (tab quadrado, q) and the progressions
+// (tab progressoes, p, in p-core.js). The root lives in the panel of the trail on screen, and QD.onTab moves it when the tab changes.
+const TABS = { quadrado:'q', progressoes:'p' };
+function panelOf(sp){ return document.getElementById(sp === 'p' ? 'tab-progressoes' : 'tab-quadrado'); }
+function space(){ const r = root(); return r && r.parentNode && r.parentNode.id === 'tab-progressoes' ? 'p' : 'q'; }
 function home(){
   const r = root(); if (!r || !B()) return;
   ST.view = 'home'; ST.run = null; stop(); stopClock(); r.innerHTML = '';
-  if (QD.P){ r.appendChild(spaceBar()); if (space() === 'p'){ QD.P.home(r); return; } }
+  if (space() === 'p'){
+    if (QD.P) QD.P.home(r); else r.appendChild(el('div', 'card', '<h2>Progressões</h2><p>A trilha não carregou. Recarregue a página.</p>'));
+    return;
+  }
   const q = qd(), due = dueCount(), mine = q.ses.filter(s => !s.sp), last = mine.length ? mine[mine.length - 1] : null;
   const c1 = el('div', 'card');
   c1.appendChild(el('h2', '', 'Quadrado mágico'));
@@ -399,7 +399,7 @@ function step(){
   try { r.scrollIntoView({ block:'start' }); } catch(e){}
 }
 function finish(){
-  const R = ST.run, r = root(); saveSes(); stopClock(); stop(); r.innerHTML = '';
+  const R = ST.run, r = root(); R.over = true; saveSes(); stopClock(); stop(); r.innerHTML = '';
   const c = el('div', 'card'); c.appendChild(el('h2', '', R.free ? 'Rodada registrada' : 'Sessão registrada'));
   const min = Math.max(1, Math.round((Date.now() - R.t0) / 60000));
   c.appendChild(el('p', 'small muted', min + ' min · ' + (R.mode === 'com' ? 'com o baixo' : 'sem o baixo')));
@@ -480,12 +480,33 @@ function rules(){
   QD.order.forEach(id => { if (QD.mods[id].rule) b.appendChild(QD.mods[id].rule()); });
   d.appendChild(b); return d;
 }
+// An exercise open in one trail is not thrown away by a tap on the tab of the other: that tab shows this card, and the person chooses.
+function busyOff(){ Array.prototype.forEach.call(document.querySelectorAll('.qd-busy'), n => { n.parentNode.removeChild(n); }); }
+function busy(pn, sp){
+  const c = el('div', 'card qd-busy'), there = sp === 'p' ? 'quadrado' : 'progressoes';
+  c.appendChild(el('h2', '', sp === 'p' ? 'Progressões' : 'Quadrado mágico'));
+  c.appendChild(el('p', '', 'Há um exercício aberto na aba ' + (sp === 'p' ? 'Quadrado' : 'Progressões') + '. O que já foi respondido está guardado.'));
+  const row = el('div', 'row');
+  row.appendChild(btn('Voltar para ele', 'primary qd-busy-back', () => B().showTab(there)));
+  row.appendChild(btn('Sair dele e abrir esta aba', 'qd-busy-go', () => { saveSes(); busyOff(); pn.appendChild(root()); home(); }));
+  c.appendChild(row); pn.appendChild(c);
+}
 QD.onTab = function(id, prev){
-  if (prev === 'quadrado' && id !== 'quadrado'){ stop(); stopClock(); }
-  if (id !== 'quadrado') return;
-  if (ST.view === 'home') home(); else if (ST.run && ST.run.ck && root() && root().contains(ST.run.ck)) startClock(ST.run.ck, ST.run.t0);
+  const now = TABS[id], r = root();
+  if (TABS[prev] && prev !== id){ stop(); stopClock(); }
+  busyOff();
+  if (!now || !r) return;
+  const pn = panelOf(now); if (!pn) return;
+  if (r.parentNode !== pn){
+    if (ST.view === 'run' && ST.run && !ST.run.over){ busy(pn, now); return; }
+    pn.appendChild(r); home(); return;
+  }
+  if (ST.view === 'home') home(); else if (ST.run && ST.run.ck && r.contains(ST.run.ck)) startClock(ST.run.ck, ST.run.t0);
 };
 // Called when saved data changes (another device, a reset): refreshes the summary, never an exercise in progress.
-QD.onData = function(){ const x = B(); if (!x || x.S.ui.tab !== 'quadrado' || ST.view !== 'home') return; const a = document.activeElement; if (a && a.tagName === 'INPUT' && root() && root().contains(a)) return; home(); };
+QD.onData = function(){
+  const x = B(), r = root(), sp = x && TABS[x.S.ui.tab]; if (!sp || !r || ST.view !== 'home' || r.parentNode !== panelOf(sp)) return;
+  const a = document.activeElement; if (a && a.tagName === 'INPUT' && r.contains(a)) return; home();
+};
 QD.home = home; QD.state = ST; QD.plans = PLANS; QD.run = run; QD.startFree = startFree; QD.sh = { root, fmtD, doubts, boxCls, weeks };
 })();

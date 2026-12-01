@@ -1,8 +1,8 @@
-# Aba Quadrado: guia de desenvolvimento
+# Abas Quadrado e Progressões: guia de desenvolvimento
 
 Como a aba Quadrado está construída e o que ficou em aberto. Os ganchos em `index.html` estão descritos na seção 3: não é preciso abrir o arquivo inteiro para acrescentar um módulo.
 
-A aba tem duas trilhas, escolhidas num seletor no alto da tela inicial: o Quadrado (aula de 24/11, seções 1 a 9) e as Progressões (aula de 01/12, seção 10).
+O mesmo motor serve a duas abas, uma por trilha: Quadrado (aula de 24/11, seções 1 a 9) e Progressões (aula de 01/12, seção 10).
 
 ## 1. Contexto
 
@@ -34,10 +34,11 @@ Os oito módulos do quadrado estão entregues. O que ficou em aberto está na se
 
 - O site é estático (GitHub Pages), sem etapa de compilação. `index.html` contém o app original num único script. A aba Quadrado vive em `quadrado/`, um arquivo por módulo.
 - **Ordem de carga em `index.html`:** `quadrado/core.js`, depois cada `quadrado/m-*.js`, depois o script principal. Os módulos só usam `window.BS` dentro de funções, nunca na carga. `m-musicas.js` é o último, porque usa `m-saidas.js` e `m-forma.js`; logo antes dele vem `quadrado/songs.js`, que só guarda os gabaritos das músicas reais em `QD.songs`.
-- **Trilha das Progressões:** os arquivos `quadrado/p-*.js` vêm depois de todos os do quadrado, com `p-core.js` na frente (é ele que define `QD.P`), porque reaproveitam o leitor de acordes de `m-musicas.js` e os eventos de áudio de `m-saidas.js`. Os módulos dela se registram com `sp:'p'` e vão para `QD.porder`, fora de `QD.order`: não entram na lista, nas sessões nem no painel do quadrado. O seletor Quadrado | Progressões (`spaceBar()` em `core.js`) só aparece quando `QD.P` existe. A escolha fica no aparelho, na chave `bass-studies-trail` (`q` ou `p`).
-- **Para incluir um módulo novo:** acrescente a linha `<script src="quadrado/m-xxx.js?v=N"></script>` logo depois das outras `m-*.js` em `index.html` (use `sed` ou um script de substituição ancorada, sem abrir o arquivo inteiro) e aumente o `?v=` de todos os arquivos de `quadrado/` que mudaram, inclusive o CSS. O número evita cache antigo no celular.
+- **Trilha das Progressões:** os arquivos `quadrado/p-*.js` vêm depois de todos os do quadrado, com `p-core.js` na frente (é ele que define `QD.P`), porque reaproveitam o leitor de acordes de `m-musicas.js` e os eventos de áudio de `m-saidas.js`. Os módulos dela se registram com `sp:'p'` e vão para `QD.porder`, fora de `QD.order`: não entram na lista, nas sessões nem no painel do quadrado.
+- **Uma aba por trilha, um root só:** as abas `quadrado` e `progressoes` dividem o `#qd-root`. `QD.onTab` leva o root para o painel da aba aberta (`#tab-quadrado` ou `#tab-progressoes`), e `home()` desenha a trilha do painel em que ele está. Com um exercício aberto numa trilha, a aba da outra mostra o cartão `.qd-busy`, com duas saídas: voltar para o exercício, ou sair dele (como o botão Sair) e abrir a aba. Na tela de resumo de uma rodada, a outra aba abre direto. A aba em uso fica no aparelho, na chave `bass-studies-tab`, como as outras.
+- **Para incluir um módulo novo:** acrescente a linha `<script src="quadrado/m-xxx.js?v=N"></script>` logo depois das outras `m-*.js` em `index.html` (use `sed` ou um script de substituição ancorada, sem abrir o arquivo inteiro) e suba o número da versão: o `?v=N` de todos os arquivos em `index.html`, todos com o mesmo número, e o `v` de `versao.json`. O número evita cache antigo no celular e alimenta o aviso de versão nova (seção 7).
 - **Ordem na tela inicial:** a lista de módulos segue a ordem do curso, dada por `ORD` em `core.js`, e não a ordem de carga dos arquivos. Um `id` fora da lista vai para o fim.
-- **Ganchos já instalados em `index.html`** (não precisam mudar): botão da aba e `<section id="tab-quadrado"><div id="qd-root">`; `TAB_IDS` com `'quadrado'`; `showTab` chama `QD.onTab(id, anterior)`; `renderAll` chama `QD.onData()`; `emptyData`, `normalize` e `mergeData` têm o ramo `quad` via `qdNorm` e `qdMerge`, que delegam a `QD.norm` e `QD.merge`; a ponte `window.BS` é definida antes de `start()`.
+- **Ganchos já instalados em `index.html`** (não precisam mudar): os botões das duas abas, `<section id="tab-quadrado"><div id="qd-root">` e a `<section id="tab-progressoes">` vazia; `TAB_IDS` com `'quadrado'` e `'progressoes'`; `start()` lê `?aba=NOME` do endereço, abre essa aba e tira o parâmetro; `versao.js` é o último script da página; `showTab` chama `QD.onTab(id, anterior)`; `renderAll` chama `QD.onData()`; `emptyData`, `normalize` e `mergeData` têm o ramo `quad` via `qdNorm` e `qdMerge`, que delegam a `QD.norm` e `QD.merge`; a ponte `window.BS` é definida antes de `start()`.
 - **Ponte `window.BS`:** `S` (estado; os dados ficam em `S.data.quad`), `commit(fn)`, `lsGet`, `lsSet`, `toast`, `escapeHtml`, `chip`, `rnd`, `shuffle`, `showTab`, áudio do app (`taInit`, `taStop`, `taEnv`, `taKeys`, `taPluck`, `taKick`, `taSnare`, `taHat`, `taNoise`, `mtof`, `TA`).
 
 ## 4. API do núcleo (`window.QD`)
@@ -110,6 +111,11 @@ python3 tests/ui_test.py         # navegador sem janela (playwright + chromium):
 Acrescente casos para cada módulo novo nos dois arquivos. Só publique com os dois passando. Depois de publicar, abra https://pedrommeirelles.github.io/bass_studies/ e confira a aba.
 
 Para conferir o visual sem abrir o navegador, `QD_SHOTS=/alguma/pasta python3 tests/ui_test.py` grava capturas das telas em 390 px de largura.
+
+- **Versão no rodapé e aviso de versão nova:** `versao.js` lê o próprio número do endereço (`versao.js?v=N`), mostra no rodapé (`.bs-ver`) e compara com `versao.json` ao abrir a página e quando ela volta a ficar visível, no máximo a cada 5 min. Se a publicação é mais nova, aparece o aviso `.bs-upd`. Atualizar troca o endereço por `?v=N`, que o aparelho não tem guardado. Nada recarrega sozinho: um exercício aberto só se perde se a pessoa tocar em Atualizar. `window.BSV` (`v`, `check(forçar)`, `show(n)`) serve aos testes.
+- **Para que serve:** o ícone da tela de início abre a página sem barra do navegador, sem botão de recarregar, e pode ficar dias com a versão antiga. O aviso só existe da versão 10 em diante; página mais antiga precisa ser fechada e aberta de novo.
+- **Página antiga e dados novos:** uma página antiga guardada num aparelho lê, grava e mescla os dados sem perder nada do que ela não conhece (registro com prefixo `p`, sessões com `sp`, `L` e `up`, `pf.pl`). Conferido com a versão de 28/11 contra os dados da trilha das Progressões.
+- **Link direto:** `https://pedrommeirelles.github.io/bass_studies/?aba=progressoes` abre a aba. Um endereço com parâmetro novo também nunca vem do cache.
 
 ## 8. Especificação dos módulos
 
@@ -324,15 +330,15 @@ O tom gravado é sempre o do quadrado: `pS:E` com `r3 C` é a letra E em Lá men
 ### 10.8 Tela inicial e ganchos de teste
 
 - **Cartões, na ordem:** sessões (`.qd-today`, `.qd-up`), as seis letras (`.qd-let[data-l]`), mapa de ouvido (`.qd-map`), treinos (`.qd-pmods`), Beato de hoje (`.qd-beato`, `.qd-bt`), painel (`.qd-ppanel`, com a tabela de trocas `.qd-sw .qd-sc` e a grade `.qd-lk`), base de músicas (`.qd-base`, fechada até abrir), dúvidas (com `.qd-dvs`, as que a trilha deixou, e `.qd-dva`, anotar) e regras da aula.
-- **Seletor de trilha:** `.qd-space [data-sp="q"]` e `[data-sp="p"]`.
+- **Abas:** `nav.tabs [data-tab="quadrado"]` e `[data-tab="progressoes"]`. Cartão de exercício aberto na outra trilha: `.qd-busy`, com `.qd-busy-back` (voltar para ele) e `.qd-busy-go` (sair dele e abrir a aba).
 - **Nos treinos:** `.qd-tour .qd-tr[data-l]` (uma roda; `.now` na que toca), `.qd-lbar [data-l]` (barra de letras), `.qd-phase` (em que volta a base está), `.qd-duo` (ouvir as duas de novo), `.qd-n13` (o braço da casa 0 à 12), `.qd-pb[data-d]` (o desenho de uma penta), `.qd-bb` (ligar o baixo da base), `.qd-keys .qd-kc[data-k]` (um tom da passagem), `.qd-ord [data-o]` (quintas ou sorteio), `.qd-now` (o tom que toca e o seguinte), `.qd-show` e `.qd-reveal` (mostrar o tom e os acordes), `.qd-other` (trocar de música).
 - **Na base:** `.qd-bl [data-l]` (letra), `.qd-bf [data-f]` (estilo), `.qd-fav` (do meu gosto), `.qd-song[data-s]` (uma música; abre a ficha `.qd-sg`).
 - A tela inicial é redesenhada a cada registro. O que precisa sobreviver ao redesenho (filtros, música aberta, base aberta, a correia) fica em `QD.P.ui`.
 
 ### 10.9 Testes
 
-- **Lógica (`tests/quadrado.test.js`):** as letras e os tons; cada especificação de áudio (cadência, níveis, voltas com e sem baixo, passeio, viradas de tom, terça oitavada); letras abertas e letra do dia ao longo de uma semana, com o relógio movido; níveis, sorteio e tabela de trocas; as dicas de cada par e o mapa de ouvido; terças e pentas nos 12 tons; a grade letra × tom; as 162 músicas da base, os selos e as âncoras; os módulos e o registro próprio.
-- **Interface (`tests/ui_test.py`):** o seletor e a volta ao quadrado sem nenhuma mudança nas sessões, na evolução por semana e nos itens para rever; a sessão de ouvido do primeiro dia; o dia seguinte, com a letra C; os cinco níveis; cada treino e cada passo com o baixo; a sessão com baixo numa letra só; a base, com as 162 fichas medidas em 390 px; o cartão do curso de ouvido; mapa, painel, regras e dúvidas. No áudio, as marcas `nb`, `nk` e `bv` são ouvidas só na voz do baixo, fora do tempo real.
+- **Lógica (`tests/quadrado.test.js`):** as letras e os tons; cada especificação de áudio (cadência, níveis, voltas com e sem baixo, passeio, viradas de tom, terça oitavada); letras abertas e letra do dia ao longo de uma semana, com o relógio movido; níveis, sorteio e tabela de trocas; as dicas de cada par e o mapa de ouvido; terças e pentas nos 12 tons; a grade letra × tom; as 162 músicas da base, os selos e as âncoras; os módulos e o registro próprio; a barra de abas, os painéis e o número de versão igual em `index.html` e `versao.json`.
+- **Interface (`tests/ui_test.py`):** a aba própria e a volta ao quadrado sem nenhuma mudança nas sessões, na evolução por semana e nos itens para rever; a sessão de ouvido do primeiro dia; o dia seguinte, com a letra C; os cinco níveis; cada treino e cada passo com o baixo; a sessão com baixo numa letra só; a base, com as 162 fichas medidas em 390 px; o cartão do curso de ouvido; mapa, painel, regras e dúvidas; o exercício aberto numa trilha e o toque na aba da outra, nos dois sentidos; o link `?aba=`; os oito nomes na barra de abas, de 320 a 1280 px; o aviso de versão nova. No áudio, as marcas `nb`, `nk` e `bv` são ouvidas só na voz do baixo, fora do tempo real.
 
 ### 10.10 Pontos em aberto
 

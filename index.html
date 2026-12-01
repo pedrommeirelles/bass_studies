@@ -245,7 +245,7 @@ details.backup .col{padding-top:6px}
 @media (max-width:420px){ .t-day{min-height:54px} .t-day .n{font-size:.98rem} }
 .t-tbl td.mono{white-space:nowrap;font-size:.82rem}
 </style>
-<link rel="stylesheet" href="quadrado/quadrado.css?v=9">
+<link rel="stylesheet" href="quadrado/quadrado.css?v=10">
 </head>
 <body>
 <div class="wrap">
@@ -260,6 +260,7 @@ details.backup .col{padding-top:6px}
     <div class="seg" role="tablist">
       <button role="tab" data-tab="hoje" aria-selected="true">Hoje</button>
       <button role="tab" data-tab="quadrado" aria-selected="false">Quadrado</button>
+      <button role="tab" data-tab="progressoes" aria-selected="false">Progressões</button>
       <button role="tab" data-tab="teoria" aria-selected="false">Teoria</button>
       <button role="tab" data-tab="mapa" aria-selected="false">Mapa</button>
       <button role="tab" data-tab="teste" aria-selected="false">Teste</button>
@@ -268,10 +269,11 @@ details.backup .col{padding-top:6px}
     </div>
   </nav>
 
-  <!-- QUADRADO: o conteúdo é montado por quadrado/core.js -->
+  <!-- QUADRADO e PROGRESSÕES: o conteúdo é montado por quadrado/core.js, que leva o #qd-root para o painel da aba aberta -->
   <section class="panel" id="tab-quadrado" role="tabpanel" hidden>
     <div id="qd-root"></div>
   </section>
+  <section class="panel" id="tab-progressoes" role="tabpanel" hidden></section>
 
   <!-- HOJE -->
   <section class="panel" id="tab-hoje" role="tabpanel">
@@ -554,20 +556,20 @@ details.backup .col{padding-top:6px}
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="quadrado/core.js?v=9"></script>
-<script src="quadrado/m-decorar.js?v=9"></script>
-<script src="quadrado/m-desenhos.js?v=9"></script>
-<script src="quadrado/m-sensacoes.js?v=9"></script>
-<script src="quadrado/m-cores.js?v=9"></script>
-<script src="quadrado/m-menor.js?v=9"></script>
-<script src="quadrado/m-saidas.js?v=9"></script>
-<script src="quadrado/m-forma.js?v=9"></script>
-<script src="quadrado/songs.js?v=9"></script>
-<script src="quadrado/m-musicas.js?v=9"></script>
-<script src="quadrado/p-core.js?v=9"></script>
-<script src="quadrado/p-base.js?v=9"></script>
-<script src="quadrado/p-ouvido.js?v=9"></script>
-<script src="quadrado/p-baixo.js?v=9"></script>
+<script src="quadrado/core.js?v=10"></script>
+<script src="quadrado/m-decorar.js?v=10"></script>
+<script src="quadrado/m-desenhos.js?v=10"></script>
+<script src="quadrado/m-sensacoes.js?v=10"></script>
+<script src="quadrado/m-cores.js?v=10"></script>
+<script src="quadrado/m-menor.js?v=10"></script>
+<script src="quadrado/m-saidas.js?v=10"></script>
+<script src="quadrado/m-forma.js?v=10"></script>
+<script src="quadrado/songs.js?v=10"></script>
+<script src="quadrado/m-musicas.js?v=10"></script>
+<script src="quadrado/p-core.js?v=10"></script>
+<script src="quadrado/p-base.js?v=10"></script>
+<script src="quadrado/p-ouvido.js?v=10"></script>
+<script src="quadrado/p-baixo.js?v=10"></script>
 <script>
 (function(){
 'use strict';
@@ -1953,7 +1955,7 @@ function renderTeoria(){
 }
 
 /* ===================== Abas, erros, início ===================== */
-const TAB_IDS = ['hoje','quadrado','teoria','mapa','teste','bases','regras'];
+const TAB_IDS = ['hoje','quadrado','progressoes','teoria','mapa','teste','bases','regras'];
 function showTab(id){ if (TAB_IDS.indexOf(id) < 0) id = 'hoje'; const qdPrev = S.ui.tab; if (S.ui.tab === 'teoria' && id !== 'teoria'){ taStop(); } S.ui.tab = id; lsSet(LS_TAB, id); document.querySelectorAll('nav.tabs [role="tab"]').forEach(b => b.setAttribute('aria-selected', b.dataset.tab === id ? 'true' : 'false')); TAB_IDS.forEach(t => { document.getElementById('tab-' + t).hidden = t !== id; }); if (window.QD && QD.onTab) QD.onTab(id, qdPrev); }
 function renderAll(){ renderHoje(); renderMapa(); renderQuizStatic(); renderQuestion(); renderBases(); renderTimer(); renderTeoria(); if (window.QD && QD.onData) QD.onData(); }
 function reportError(msg){
@@ -1998,6 +2000,11 @@ function start(hot){
     if (S.ui.quiz && S.ui.quiz.answered == null) S.ui.quiz = null;
     if (S.ui.tt && S.ui.tt.running){ S.ui.tt.elapsedMs += Date.now() - (S.ui.tt.startedAt || Date.now()); S.ui.tt.running = false; }
   }
+  // A link can open a tab: ?aba=progressoes. The parameter leaves the address, so a later reload keeps the tab in use.
+  try {
+    const u = new URL(location.href), qa = u.searchParams.get('aba');
+    if (qa){ if (TAB_IDS.indexOf(qa) >= 0) S.ui.tab = qa; u.searchParams.delete('aba'); history.replaceState(null, '', u.pathname + u.search + u.hash); }
+  } catch(e){}
   bind(); renderPresets(); showTab(S.ui.tab || 'hoje'); renderAll(); renderSync();
   if (window.claude && window.claude.hot && window.claude.hot.snapshot) window.claude.hot.snapshot(() => ({ ui: clone(S.ui) }));
   initSync();
@@ -2008,5 +2015,6 @@ if (/[?&]teste=1/.test(location.search)) window.__teoria = { TG, T_EAR, T_SESS, 
 if (window.claude && window.claude.hot && window.claude.hot.ready) window.claude.hot.ready(start); else start((window.claude && window.claude.hot && window.claude.hot.data) || {});
 })();
 </script>
+<script src="versao.js?v=10"></script>
 </body>
 </html>

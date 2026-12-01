@@ -914,4 +914,18 @@ t('progressões: módulos, registro próprio e curso de ouvido', () => {
   assert.strictEqual(new Set(P.DV).size, P.DV.length); P.DV.forEach(x => assert.ok(x.length > 20 && x.length <= 240 && !/[\u2013\u2014]/.test(x)));
   clock = null;
 });
+t('página: uma aba para cada trilha e um número de versão só', () => {
+  const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
+  // each trail has its tab and its panel, and the list in the script is the list of buttons, in the same order
+  const tabs = Array.from(html.matchAll(/<button role="tab" data-tab="([a-z]+)"/g)).map(m => m[1]);
+  assert.deepStrictEqual(tabs, ['hoje','quadrado','progressoes','teoria','mapa','teste','bases','regras']);
+  assert.ok(html.indexOf("const TAB_IDS = ['" + tabs.join("','") + "'];") > 0, 'TAB_IDS igual à barra de abas');
+  tabs.forEach(id => assert.strictEqual(html.split('id="tab-' + id + '"').length, 2, 'um painel para a aba ' + id));
+  // the root starts in the panel of the square; core.js takes it to the panel of the tab on screen
+  assert.ok(/<section class="panel" id="tab-quadrado" role="tabpanel" hidden>\s*<div id="qd-root"><\/div>/.test(html));
+  // one number for every file the page loads, the same one of versao.json: a publication raises both, and versao.js reads its own from the address
+  const vs = Array.from(html.matchAll(/\?v=(\d+)"/g)).map(m => +m[1]), V = JSON.parse(fs.readFileSync(path.join(__dirname, '..', 'versao.json'), 'utf8')).v;
+  assert.ok(Number.isInteger(V) && vs.length === FILES.length + 2 && vs.every(v => v === V), 'index.html e versao.json com o mesmo número: ' + vs.join(' ') + ' e ' + V);
+  assert.ok(/<script src="versao\.js\?v=\d+"><\/script>\s*<\/body>/.test(html), 'versao.js é o último script da página');
+});
 console.log('\n' + n + ' grupos de teste passaram.');

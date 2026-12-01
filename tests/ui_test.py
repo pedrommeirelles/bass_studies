@@ -15,6 +15,8 @@ PM = '.qd-mod[data-m="%s"] .qd-mod-b button'
 # Forma e previsão only opens the answer when the music has stopped by itself: the test makes the song this fast and listens.
 FAST = 1200
 OPEN = '.qd-pad .qd-k:not([disabled])'
+# The two trails share one root: which tab is selected, which panel holds the root and which of the two panels is hidden.
+TABST = "({ sel: Array.from(document.querySelectorAll('nav.tabs [aria-selected=true]')).map(b => b.dataset.tab), pai: document.getElementById('qd-root').parentNode.id, q: document.getElementById('tab-quadrado').hidden, p: document.getElementById('tab-progressoes').hidden })"
 
 
 class Quiet(http.server.SimpleHTTPRequestHandler):
@@ -745,14 +747,16 @@ def main():
         shot(page, 'painel')
         assert page.evaluate(fits), 'o painel transborda no celular'
 
-        # Progressões: a segunda trilha da aba, com o seletor no alto. O quadrado fica como estava: a mesma tela, as mesmas sessões, o mesmo painel.
+        # Progressões: a segunda trilha, numa aba própria ao lado da do quadrado, com o mesmo motor. O quadrado fica como estava: a mesma tela, as mesmas sessões, o mesmo painel.
         SQ = r"""(() => { const q = BS.S.data.quad, ps = Array.from(document.querySelectorAll('#qd-root p')).map(p => p.textContent);
           return { ses: q.ses.filter(s => !s.sp).length, it: Object.keys(q.it).length, top: ps[1], weeks: document.querySelector('#qd-root .qd-weeks').textContent, count: ps.filter(x => /registradas?, \d+ min no total/.test(x))[0] }; })()"""
         sq_before = page.evaluate(SQ)
         assert sq_before['count'] and 'Última sessão' in sq_before['top'], sq_before
-        assert page.evaluate("Array.from(document.querySelectorAll('.qd-space [data-sp]')).map(b => b.dataset.sp + b.getAttribute('aria-pressed'))") == ['qtrue', 'pfalse']
-        page.click('.qd-space [data-sp="p"]')
+        assert page.evaluate("Array.from(document.querySelectorAll('nav.tabs [role=tab]')).map(b => b.dataset.tab)")[:3] == ['hoje', 'quadrado', 'progressoes'] and not page.evaluate("!!document.querySelector('.qd-space')")
+        assert page.evaluate(TABST) == {'sel': ['quadrado'], 'pai': 'tab-quadrado', 'q': False, 'p': True}
+        page.click('nav.tabs [data-tab="progressoes"]')
         assert title(page) == 'Progressões' and page.evaluate(fits), 'a tela inicial das progressões transborda no celular'
+        assert page.evaluate(TABST) == {'sel': ['progressoes'], 'pai': 'tab-progressoes', 'q': True, 'p': False}
         assert page.evaluate("Array.from(document.querySelectorAll('.qd-pmods .qd-mod')).map(e => e.dataset.m)") == ['ppasseio', 'pouvir', 'pcantar', 'pletra', 'pditado', 'pmm', 'pfund', 'ppenta', 'pgirar', 'pmusica']
         assert page.evaluate("Array.from(document.querySelectorAll('.qd-pmods .qd-bh')).map(e => e.textContent)") == ['De ouvido, sem o baixo', 'Com o baixo na mão']
         assert page.evaluate("Array.from(document.querySelectorAll('.qd-let')).map(e => e.dataset.l + ' ' + e.querySelector('.qd-stat').textContent)") == ['A nova, entra hoje', 'B nova, entra hoje', 'C abre depois da B', 'D abre depois da C', 'E abre depois da D', 'F abre depois da E']
@@ -761,9 +765,9 @@ def main():
         anc = page.evaluate("Array.from(document.querySelectorAll('.qd-let .qd-anc a')).map(a => a.textContent + ' ' + a.href)")
         assert len(anc) == 18 and anc[0] == 'No Woman, No Cry https://www.youtube.com/results?search_query=No%20Woman%2C%20No%20Cry%20Bob%20Marley' and anc[6] == 'Stand by Me https://www.youtube.com/watch?v=z5i9vT8wGY8', anc
         shot(page, 'prog-home')
-        # A escolha da trilha fica no aparelho: recarregar a página volta nas progressões.
+        # A aba aberta fica guardada no aparelho: recarregar a página volta nas progressões.
         page.reload(wait_until='domcontentloaded')
-        assert title(page) == 'Progressões'
+        assert title(page) == 'Progressões' and page.evaluate(TABST) == {'sel': ['progressoes'], 'pai': 'tab-progressoes', 'q': True, 'p': False}
 
         # Sessão de ouvido do primeiro dia: o passeio, ouvir e cantar A e B (duas rodadas de cada) e dez perguntas em pares.
         page.click('.qd-big:first-child')
@@ -1060,19 +1064,70 @@ def main():
         assert page.evaluate("document.querySelectorAll('.qd-dvs .qd-dva').length") == 6 and page.evaluate(fits)
 
         # De volta ao quadrado: as sessões, a evolução por semana e os itens para rever são os de antes. Nada das progressões entra na conta.
-        page.click('.qd-space [data-sp="q"]')
+        page.click('nav.tabs [data-tab="quadrado"]')
         assert title(page) == 'Quadrado mágico' and 'A letra F fecha no 5 ou no 4?' in page.inner_text('#qd-root') and not page.evaluate("!!document.querySelector('.qd-dvs')")
+        assert page.evaluate(TABST) == {'sel': ['quadrado'], 'pai': 'tab-quadrado', 'q': False, 'p': True}
         assert page.evaluate(SQ) == sq_before, (page.evaluate(SQ), sq_before)
         assert page.evaluate("BS.S.data.quad.ses.filter(s => s.sp === 'p').length") >= 12
         page.reload(wait_until='domcontentloaded')
         assert title(page) == 'Quadrado mágico'
 
+        # Um exercício aberto numa trilha não some com um toque na aba da outra: a outra aba mostra um cartão com as duas saídas.
+        page.click('nav.tabs [data-tab="progressoes"]')
+        page.click(PM % 'pmm')
+        cur0, nlog, nses = page.evaluate("QD.cur.id"), page.evaluate("BS.S.data.quad.log.length"), page.evaluate("BS.S.data.quad.ses.length")
+        page.click('nav.tabs [data-tab="quadrado"]')
+        assert page.evaluate(TABST) == {'sel': ['quadrado'], 'pai': 'tab-progressoes', 'q': False, 'p': True}
+        assert page.evaluate("document.querySelectorAll('#tab-quadrado .qd-busy').length") == 1 and 'exercício aberto na aba Progressões' in page.inner_text('.qd-busy')
+        assert page.evaluate("QD.state.view") == 'run' and page.evaluate(fits), 'o cartão de exercício aberto transborda no celular'
+        shot(page, 'aba-ocupada')
+        # Passar por outra aba e voltar não duplica o cartão.
+        page.click('nav.tabs [data-tab="mapa"]')
+        page.click('nav.tabs [data-tab="quadrado"]')
+        assert page.evaluate("document.querySelectorAll('.qd-busy').length") == 1
+        # "Voltar para ele" devolve o exercício como estava, e ele continua respondendo.
+        page.click('.qd-busy-back')
+        assert page.evaluate(TABST) == {'sel': ['progressoes'], 'pai': 'tab-progressoes', 'q': True, 'p': False}
+        assert page.evaluate("document.querySelectorAll('.qd-busy').length") == 0 and page.evaluate("QD.cur.id") == cur0 and page.evaluate("!!document.querySelector('#qd-root .qd-exit')")
+        answer(page)
+        # "Sair dele e abrir esta aba" faz o que o botão Sair faz: a resposta dada fica no registro, e a rodada pela metade não vira sessão.
+        page.click('nav.tabs [data-tab="quadrado"]')
+        page.click('.qd-busy-go')
+        assert title(page) == 'Quadrado mágico' and page.evaluate("QD.state.view") == 'home' and page.evaluate(TABST) == {'sel': ['quadrado'], 'pai': 'tab-quadrado', 'q': False, 'p': True}
+        assert page.evaluate("BS.S.data.quad.log.length") == nlog + 1 and page.evaluate("BS.S.data.quad.ses.length") == nses
+        # O mesmo no outro sentido: exercício do quadrado aberto, toque em Progressões.
+        page.click(MOD % ('decorar', 'first'))
+        page.click('nav.tabs [data-tab="progressoes"]')
+        assert 'exercício aberto na aba Quadrado' in page.inner_text('#tab-progressoes .qd-busy') and page.evaluate("document.getElementById('qd-root').parentNode.id") == 'tab-quadrado'
+        page.click('.qd-busy-go')
+        assert title(page) == 'Progressões' and page.evaluate(TABST) == {'sel': ['progressoes'], 'pai': 'tab-progressoes', 'q': True, 'p': False}
+        # Com a rodada terminada, na tela de resumo, não há o que perder: a outra aba abre direto.
+        page.click(PM % 'pmm')
+        run_until_done(page)
+        page.click('nav.tabs [data-tab="quadrado"]')
+        assert title(page) == 'Quadrado mágico' and page.evaluate("document.querySelectorAll('.qd-busy').length") == 0 and page.evaluate(TABST)['pai'] == 'tab-quadrado'
+        assert page.evaluate("BS.S.data.quad.ses.length") == nses + 1
+
+        # Um link abre direto numa aba (?aba=progressoes), e o parâmetro sai do endereço: recarregar depois mantém a aba em uso.
+        page.goto(local + 'index.html?teste=1&aba=progressoes', wait_until='domcontentloaded')
+        assert title(page) == 'Progressões' and page.evaluate("location.search") == '?teste=1' and page.evaluate(TABST) == {'sel': ['progressoes'], 'pai': 'tab-progressoes', 'q': True, 'p': False}
+        page.goto(local + 'index.html?teste=1&aba=mapa', wait_until='domcontentloaded')
+        assert page.evaluate(TABST)['sel'] == ['mapa'] and page.evaluate("location.search") == '?teste=1'
+        # Aba que não existe no link: fica a última usada.
+        page.goto(local + 'index.html?teste=1&aba=nada', wait_until='domcontentloaded')
+        assert page.evaluate(TABST)['sel'] == ['mapa'] and page.evaluate("location.search") == '?teste=1'
+
         # As outras abas continuam funcionando.
-        for tab in ['hoje', 'teoria', 'mapa', 'teste', 'bases', 'regras', 'quadrado']:
+        for tab in ['hoje', 'progressoes', 'teoria', 'mapa', 'teste', 'bases', 'regras', 'quadrado']:
             page.click('nav.tabs [data-tab="%s"]' % tab)
             assert page.evaluate("!document.getElementById('tab-%s').hidden" % tab)
         assert page.evaluate("document.querySelectorAll('#t-days button').length") == 7
-        assert page.evaluate("document.querySelectorAll('nav.tabs [role=tab]').length") == 7
+        assert page.evaluate("document.querySelectorAll('nav.tabs [role=tab]').length") == 8
+        # Os oito nomes cabem na barra, do celular estreito à tela larga.
+        for w in (320, 375, 390, 600, 1280):
+            page.set_viewport_size({'width': w, 'height': 800})
+            assert page.evaluate("Array.from(document.querySelectorAll('nav.tabs [role=tab]')).every(b => b.scrollWidth <= b.clientWidth + 1) && (s => s.scrollWidth <= s.clientWidth + 1)(document.querySelector('nav.tabs .seg'))"), 'a barra de abas transborda em %d px' % w
+        page.set_viewport_size({'width': 390, 'height': 800})
 
         # Mescla de dados entre aparelhos inclui o ramo novo e preserva o antigo.
         merged = page.evaluate("""(() => { const T = window.__teoria; const a = T.normalize(JSON.parse(JSON.stringify(BS.S.data)));
@@ -1123,6 +1178,30 @@ def main():
           await new Promise(r => setTimeout(r, 8000)); out.keys = seen; out.playing = A.playing(); A.stop(); return out; })()""")
         assert long['tour'] * 4 < long['whole'] and long['tour'] <= long['song'], long
         assert long['keys'] == [0, 1, 2] and long['playing'] is False, long
+
+        # Versão: o rodapé mostra o número da página, o mesmo de versao.json. Sem publicação mais nova, nenhum aviso.
+        ver = page.evaluate("BSV.v")
+        assert ver >= 10 and page.inner_text('.bs-ver') == 'Versão %d' % ver and json.load(open(os.path.join(ROOT, 'versao.json')))['v'] == ver
+        page.evaluate("BSV.check(true)")
+        page.wait_for_timeout(300)
+        assert page.evaluate("document.querySelectorAll('.bs-upd').length") == 0
+        # Publicação mais nova: o aviso aparece e não recarrega nada sozinho. "Agora não" fecha o aviso e deixa o atalho no rodapé.
+        page.route('**/versao.json*', lambda r: r.fulfill(status=200, content_type='application/json', body=json.dumps({'v': ver + 1})))
+        page.evaluate("BSV.check(true)")
+        page.wait_for_selector('.bs-upd')
+        assert 'versão nova' in page.inner_text('.bs-upd') and 'há uma mais nova' in page.inner_text('.bs-ver') and page.evaluate(fits), 'o aviso de versão transborda no celular'
+        assert page.evaluate("location.search") == '?teste=1'
+        shot(page, 'versao-nova')
+        page.click('.bs-upd .ghost')
+        page.evaluate("BSV.check(true)")
+        page.wait_for_timeout(300)
+        assert page.evaluate("document.querySelectorAll('.bs-upd').length") == 0 and page.evaluate("document.querySelectorAll('.bs-ver .linkbtn').length") == 1
+        # Atualizar leva a um endereço novo, que o aparelho não tem guardado.
+        page.click('.bs-ver .linkbtn')
+        page.wait_for_url('**/index.html?v=%d' % (ver + 1))
+        page.wait_for_selector('.bs-upd')
+        page.click('.bs-upd .primary')
+        page.wait_for_url('**/index.html?v=%d' % (ver + 1))
 
         b.close()
     srv.shutdown()
