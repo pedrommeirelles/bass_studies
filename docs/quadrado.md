@@ -2,6 +2,8 @@
 
 Como a aba Quadrado está construída e o que ficou em aberto. Os ganchos em `index.html` estão descritos na seção 3: não é preciso abrir o arquivo inteiro para acrescentar um módulo.
 
+A aba tem duas trilhas, escolhidas num seletor no alto da tela inicial: o Quadrado (aula de 24/11, seções 1 a 9) e as Progressões (aula de 01/12, seção 10).
+
 ## 1. Contexto
 
 - **Origem:** aula de contrabaixo com o Maca em 24/11/2026. Os horários citados neste guia são os da transcrição da aula; na gravação, subtraia cerca de 13 min (12:54).
@@ -24,12 +26,15 @@ Como a aba Quadrado está construída e o que ficou em aberto. Os ganchos em `in
 | 7 | Músicas (maratona com o baixo e fichas de músicas reais, com gabarito conferido) | `quadrado/m-musicas.js`, `quadrado/songs.js` | pronto (7 músicas reais; as outras da aula esperam conferência, seção 9) |
 | 8 | Cores de acorde (tema da próxima aula) | `quadrado/m-cores.js` | pronto (falta a matriz de confusão por cor no painel) |
 
-Os oito módulos estão entregues. O que ficou em aberto está na seção 9 e no fim de cada item da seção 8. Atualize esta tabela ao mexer num módulo.
+| P | Progressões: a segunda trilha (seis rodas dentro do quadrado, treinos de som, passos com o baixo, base de músicas) | `quadrado/p-core.js`, `p-base.js`, `p-ouvido.js`, `p-baixo.js` | pronta a primeira entrega (seção 10) |
+
+Os oito módulos do quadrado estão entregues. O que ficou em aberto está na seção 9 e no fim de cada item da seção 8. A trilha das Progressões tem o seu estado na seção 10. Atualize esta tabela ao mexer num módulo.
 
 ## 3. Arquitetura
 
 - O site é estático (GitHub Pages), sem etapa de compilação. `index.html` contém o app original num único script. A aba Quadrado vive em `quadrado/`, um arquivo por módulo.
 - **Ordem de carga em `index.html`:** `quadrado/core.js`, depois cada `quadrado/m-*.js`, depois o script principal. Os módulos só usam `window.BS` dentro de funções, nunca na carga. `m-musicas.js` é o último, porque usa `m-saidas.js` e `m-forma.js`; logo antes dele vem `quadrado/songs.js`, que só guarda os gabaritos das músicas reais em `QD.songs`.
+- **Trilha das Progressões:** os arquivos `quadrado/p-*.js` vêm depois de todos os do quadrado, com `p-core.js` na frente (é ele que define `QD.P`), porque reaproveitam o leitor de acordes de `m-musicas.js` e os eventos de áudio de `m-saidas.js`. Os módulos dela se registram com `sp:'p'` e vão para `QD.porder`, fora de `QD.order`: não entram na lista, nas sessões nem no painel do quadrado. O seletor Quadrado | Progressões (`spaceBar()` em `core.js`) só aparece quando `QD.P` existe. A escolha fica no aparelho, na chave `bass-studies-trail` (`q` ou `p`).
 - **Para incluir um módulo novo:** acrescente a linha `<script src="quadrado/m-xxx.js?v=N"></script>` logo depois das outras `m-*.js` em `index.html` (use `sed` ou um script de substituição ancorada, sem abrir o arquivo inteiro) e aumente o `?v=` de todos os arquivos de `quadrado/` que mudaram, inclusive o CSS. O número evita cache antigo no celular.
 - **Ordem na tela inicial:** a lista de módulos segue a ordem do curso, dada por `ORD` em `core.js`, e não a ordem de carga dos arquivos. Um `id` fora da lista vai para o fim.
 - **Ganchos já instalados em `index.html`** (não precisam mudar): botão da aba e `<section id="tab-quadrado"><div id="qd-root">`; `TAB_IDS` com `'quadrado'`; `showTab` chama `QD.onTab(id, anterior)`; `renderAll` chama `QD.onData()`; `emptyData`, `normalize` e `mergeData` têm o ramo `quad` via `qdNorm` e `qdMerge`, que delegam a `QD.norm` e `QD.merge`; a ponte `window.BS` é definida antes de `start()`.
@@ -43,7 +48,7 @@ Os oito módulos estão entregues. O que ficou em aberto está na seção 9 e no
 
 **Dados, `QD.D`:** `get()` (ramo `quad`), `mut(fn)`, `grade(id, ok, ms, resposta, keep)` (move o item de caixa e grava no registro; com `keep` só grava no registro), `rate(id, r, nota)` (avaliação com um toque, 1 a 3; a nota, opcional, vai para o registro depois da avaliação, como em `r3 AABA 1564|4516`), `queue(ids, n, maxNovos, lateral)` (vencidos primeiro, depois até 3 novos, depois os mais fracos; a lista lateral divide os vencidos e o resto com a principal, mas fica com só uma das vagas de novos por rodada enquanto a principal tiver novos), `acc(prefixo, últimas)`, `passed(prefixo, mín)` (dois dias diferentes com pelo menos `mín` respostas e 90% ou mais), `entries(prefixo)`, `dueCount()`, `setPf(patch)`, `dayN(ts)`.
 
-**Áudio, `QD.A`:** `play(sp, { onChord, onEnd })`, `stop()`, `setBass(liga)` (liga e desliga o baixo durante o loop), `seq(k, graus, { bass, times, loop, bpm, per, drums, count, minor, nat })`, `cadence(k, depois, { bass, minor, nat })` (1 4 5 1 e os acordes da pergunta), `one(pc)` (nota solta), `voice(pc, q)`, `block(pc, q)` (posição fundamental), `bassM(pc)`, `sched` (usado nos testes). Com `minor`, `seq` e `cadence` leem os graus no tom menor do quadrado e a cadência vira i iv V i; `nat` deixa o 5 menor (na cadência, só nos acordes da pergunta). Formato de `sp`: `{ bpm, beats, chords, drums, bass, loop, times, count, comp }`. Cada acorde: `{ at, dur, pc, q, b, nb, one, v }` (`v` é uma lista de notas MIDI tocadas como estão), com `at` e `dur` em tempos, `q` entre `M m d A M7 m7 7 6 d7 h7`, `b` para baixo diferente da fundamental (inversões), `nb` para calar o baixo só naquele acorde.
+**Áudio, `QD.A`:** `play(sp, { onChord, onEnd })`, `stop()`, `setBass(liga)` (liga e desliga o baixo durante o loop), `seq(k, graus, { bass, times, loop, bpm, per, drums, count, minor, nat })`, `cadence(k, depois, { bass, minor, nat })` (1 4 5 1 e os acordes da pergunta), `one(pc)` (nota solta), `voice(pc, q)`, `block(pc, q)` (posição fundamental), `bassM(pc)`, `sched` (usado nos testes). Com `minor`, `seq` e `cadence` leem os graus no tom menor do quadrado e a cadência vira i iv V i; `nat` deixa o 5 menor (na cadência, só nos acordes da pergunta). Formato de `sp`: `{ bpm, beats, chords, drums, bass, loop, times, count, comp }`. Cada acorde: `{ at, dur, pc, q, b, nb, one, v }` (`v` é uma lista de notas MIDI tocadas como estão), com `at` e `dur` em tempos, `q` entre `M m d A M7 m7 7 6 d7 h7`, `b` para baixo diferente da fundamental (inversões), `nb` para calar o baixo só naquele acorde. Três marcas entraram com as Progressões: `nk`, no acorde, cala os acordes e deixa o baixo; `bv`, no acorde, é uma lista de notas MIDI tocadas na voz do baixo (passam pelo interruptor do baixo); `bg`, no `sp`, é o ganho do baixo (1 quando ausente; 1,5 põe o baixo na frente). Com `chunk` (em tempos, um número inteiro de compassos), `play` agenda a base um trecho por vez, um segundo e meio antes de cada trecho começar, em vez de criar todos os nós de áudio de uma vez: é o que o passeio (uma roda por trecho) e as viradas de tom (um tom por trecho) usam. `slices(sp)` devolve os trechos.
 
 **Componentes, `QD.U`:** `el`, `btn`, `pad(onPick)` (teclado de resposta em T, com `mark`, `clear`, `lock`), `padM(onPick)` (teclado em triângulo para o tom menor: 1 em cima, 4 5 b6 embaixo; o b6 responde como `6`), `notes(onPick)` (12 notas), `slots(rótulos)` (com `set(i, texto, classe)` e `now(i)`), `neck({ lo, hi, marks, onTap })` (braço com a corda Mi em cima), `shapeNeck(k, sid)`, `rate3(fn, rótulos)`, `fb(host, ok, html, próxima)` (correção e botão Próxima), `loop(host, n, mk, done)`, `playBtn(rótulo, fábrica, { onChord })`.
 
@@ -65,6 +70,7 @@ QD.reg({ id:'menor', n:'Tom menor', sub:'uma linha', free:{ sem:10, com:4 },
 ```
 
 - Ganchos opcionais: `rows()` devolve linhas (`<tr>`) para a tabela de ouvido do painel e `rule()` devolve um elemento para o fim do cartão de regras. Dentro ou fora usa os dois.
+- Outra trilha: `sp:'p'` no registro manda o módulo para `QD.porder`. `unit` (texto) troca o que a tela de fechamento diz da contagem do módulo, quando ela não é de respostas certas nem da avaliação com o baixo (`3 de 4 com esforço ou fluente`, `1 de 1 ouvido até o fim`). `QD.run(blocos, modo, livre, extra)` e `QD.startFree(id, modo, extra)` começam uma sessão ou uma rodada; `extra` é copiado como está para a sessão gravada. `QD.sh` empresta peças da casca: `root`, `fmtD`, `doubts`, `boxCls` e `weeks(teste)`, a evolução por semana das respostas cujo id passa no teste.
 - Cada pergunta define `QD.cur = { id, type, ans }`. O teste de interface responde por esse gancho. Tipos já tratados em `tests/ui_test.py`: `study`, `sq`, `fn`, `rel`, `shape`, `home`, `fnN`, `pick`, `rate`, `next`, `song`. Tipo novo exige um ramo novo na função `answer` do teste. O tom menor reaproveita `pick` (duas opções), `fnN` (teclado em triângulo), `sq` e `shape`. Dentro ou fora usa só `pick`, com duas, três ou quatro opções. Forma e previsão reaproveita `fnN` (oito graus, parte A e parte B) e `rate` e tem um tipo próprio, `next`: a previsão, em que o teclado em T só abre quando a música para sozinha. As perguntas desse módulo levam também `song` (a música) e, na previsão, `at` (o compasso perguntado); o teste acelera a música por `QD.cur.song.bpm` e ouve até o fim, sem esperar o andamento real. Músicas usa `rate` na maratona (também com `song`, para o teste acelerar a base), `study` no placar e um tipo próprio, `song`, na ficha de música real: `ans` é `{ home, out }`, a nota da casa e, parte por parte, se ela foge do quadrado.
 - Sessões guiadas: `PLANS` em `core.js` (`sem` e `com`), lista de `[módulo, modo, quantidade]`. Hoje: sem baixo, decorar 5, desenhos 4, sensações 10, tom menor 3, dentro ou fora 3 e forma 3 (28 perguntas, 15 min); com baixo, 3 tarefas de decorar, 3 de desenhos, 1 de sensações, 2 de tom menor, 1 de dentro ou fora, 1 de forma e 1 música da maratona (12 tarefas, 25 min). Sensações ficou com 10 para o critério de 90% aceitar um erro por dia. Tom menor e Dentro ou fora passam de nível com 3 respostas certas por dia, o tamanho do bloco deles na sessão (`PASS` em cada módulo): quem mudar essa quantidade muda `PASS` junto. Forma e previsão precisa de 3 para caber uma música inteira (ditado, previsão e memória). A música da maratona ficou com o lugar de um dos dois loops de Dentro ou fora, porque traz uma saída do mesmo nível; a ficha de música real não entra em sessão. Quem mexer na divisão não passa desses totais; o teste de lógica confere os dois números e a divisão.
 - O painel (`panel()` em `core.js`) lê itens e registro pelos prefixos da seção 5. Módulo novo acrescenta as suas linhas à tabela de ouvido com `rows()`, sem mexer em `core.js`. A função `cover()` desenha uma grade de cobertura por tom a partir de uma lista de prefixos.
@@ -77,9 +83,10 @@ QD.reg({ id:'menor', n:'Tom menor', sub:'uma linha', free:{ sem:10, com:4 },
 - `it[id] = { b, d, n, r, t }`: caixa (0 a 5, intervalos 0, 1, 2, 4, 8, 16 dias), dia de vencimento, tentativas, acertos, última alteração.
 - `st[id] = { r, n, t }`: avaliação com um toque (1 travei, 2 com esforço, 3 fluente).
 - `log`: `[ts, id, ok, ms, resposta]`, no máximo 3000 linhas.
-- `ses`: `{ ts, mode, min, res:[{ m, n, ok }], t }`. `dv`: dúvidas `{ ts, x, done, del, t }`. `pf`: preferências (nível escolhido: `sl` em Sensações, `ml` em Tom menor, `xl` em Dentro ou fora, `cl` em Cores). `rz`: marca de zerar.
+- `ses`: `{ ts, mode, min, res:[{ m, n, ok }], t }`. `dv`: dúvidas `{ ts, x, done, del, t }`. `pf`: preferências (nível escolhido: `sl` em Sensações, `ml` em Tom menor, `xl` em Dentro ou fora, `cl` em Cores). `rz`: marca de zerar. Uma sessão das Progressões leva ainda `sp:'p'`, `L` (a letra da sessão com baixo) e `up:1` (feita em pé, com a correia); em `pf`, `pl` é o nível escolhido em Que letra é?.
 - Mescla entre aparelhos (`QD.merge`): por item vale o `t` mais novo; registro e sessões são uniões.
 - **Prefixos em uso:** `d:sq:`, `d:fn:`, `d:rel:`, `d:tm:`, `dB:` (decorar); `h:TA:`, `h:TD:`, `h:TE:`, `h:RA:`, `h:RD:`, `h:ME:`, `hB:` (desenhos); `s:1:`, `s:2a:` ... `s:4b:`, `s:c` (sensações); `n:1:`, `n:2:`, `n:3:`, `n:4a:`, `n:4b:`, `nB:` (tom menor); `x:1:` a `x:4:`, `xB:` (saídas); `f:d:`, `f:p:`, `f:m:`, `fB:` (forma); `c:1:` a `c:4:`, `cB:` (cores); `u:k:`, `u:x:`, `u:s:`, `uB:`, `uM:` (músicas).
+- **Progressões:** todo id da trilha começa com `p`, e nenhum id do quadrado começa. É assim que cada painel separa as suas respostas e as suas sessões (`weeks` em `core.js`). A lista está na seção 10.4.
 - **Tom menor nos identificadores:** o tom gravado é sempre o do quadrado, isto é, o relativo maior. `d:tm:C`, `h:ME:C` e `nB:C` são de Lá menor.
 - **Saídas nos identificadores:** `x:NÍVEL:SAÍDA`, com o `id` do catálogo (`x:3:bVII`), e `x:1:in` quando a base ficou no quadrado. A resposta gravada é `in` ou `out` no nível 1, o número do compasso no nível 2 e o `id` marcado nos níveis 3 e 4. No baixo, `xB:SAÍDA`. O tom não entra no identificador.
 - **Forma nos identificadores:** `f:d:FORMA` (ditado), `f:p:TROCA` (previsão) e `f:m:FORMA` (memória), com `FORMA` igual a `AAB` ou `AABA` e `TROCA` igual a `AA` (a parte A repete), `AB` (entra a parte B), `BA` (a parte A volta) ou `in` (compasso no meio de uma parte). A resposta gravada começa sempre pela forma em graus e termina com o que foi marcado: `AABA 1564|4516 1564|4416` no ditado e na memória; `AABA 1564|4516 9:1` na previsão (a música parou antes do 9º compasso e a resposta foi o 1). No baixo, `fB:FORMA`, com a resposta `r3 AABA 1564|4516`. O tom não entra.
@@ -89,15 +96,15 @@ QD.reg({ id:'menor', n:'Tom menor', sub:'uma linha', free:{ sem:10, com:4 },
 
 - Textos em português do Brasil, frases curtas, sem travessões. Notas pelo nome (Dó, Ré), graus em números. Linguagem do Maca quando existir (casa, casa da sogra, quadrado, T, triângulo, relativo).
 - Baixo atrito: uma resposta por toque, registro com um toque, nada de formulário.
-- Nenhuma pergunta pode transbordar em 390 px de largura. O braço usa janela de 8 casas.
+- Nenhuma pergunta pode transbordar em 390 px de largura. O braço usa janela de 8 casas. A exceção é o braço da casa 0 à 12 das Progressões, que cabe com células de 20 px (`.qd-n13`).
 - Commits no nome do autor do repositório: `git -c user.name="Pedro Milet Meirelles" -c user.email="pedrommeirelles@gmail.com" commit ...`.
 - Publicação: o GitHub Pages serve o branch `gh-pages`, que acompanha o `main`: `git push origin main main:gh-pages`.
 
 ## 7. Testar e publicar
 
 ```bash
-node tests/quadrado.test.js      # teoria, desenhos, especificações de áudio, dados e mescla
-python3 tests/ui_test.py         # navegador sem janela (playwright + chromium): sessões, níveis, painel, outras abas, áudio, mescla
+node tests/quadrado.test.js      # teoria, desenhos, especificações de áudio, dados, mescla e a lógica das progressões
+python3 tests/ui_test.py         # navegador sem janela (playwright + chromium): sessões, níveis, painel, a trilha das progressões, outras abas, áudio, mescla
 ```
 
 Acrescente casos para cada módulo novo nos dois arquivos. Só publique com os dois passando. Depois de publicar, abra https://pedrommeirelles.github.io/bass_studies/ e confira a aba.
@@ -226,3 +233,114 @@ Horários entre parênteses são da transcrição. As seções registram como fi
    - **"Otherside" (Red Hot Chili Peppers):** cifra lida (Cifra Club, Lá menor: 6 4 1 5 no refrão, 6 e 3 menor no verso), com trechos duvidosos (Lá maior ou menor no fim do verso, ponte sem cifra); gravação não conferida.
    - Confirmar com o professor quais foram as duas músicas do John Mayer ouvidas na aula.
 8. **Modos de Músicas:** a aula não disse como treinar. Maratona no modo com baixo, ficha de música real no modo sem baixo, as duas marcas corrigidas pelo app (a casa e as partes que fogem) e a música da maratona na sessão guiada no lugar de um loop de Dentro ou fora foram escolhas de implementação.
+
+## 10. Progressões: a segunda trilha
+
+### 10.1 Contexto
+
+- **Origem:** aula com o Maca em 01/12/2026. Horários da transcrição da aula.
+- **O que a aula pediu:** passar o T para a corda Mi e tocar cada fundamental com a terça oitavada, para sentir se o acorde é maior ou menor (00:19:13 a 00:21:04); uma pentatônica por acorde, maior nos maiores e menor no 6 (00:21:04 a 00:25:37); decorar seis progressões, chamadas de letras (00:26:39 a 00:35:57); cantar o caminho do som de cada uma (00:53:45 a 00:58:25); todos os tons, de quinta em quinta e depois sorteados, cantando a tônica nova (01:02:02 a 01:06:14); tirar muita música e reconhecer os caminhos nelas (01:06:14 em diante).
+- **As seis letras:** A 1 5 6 4, B 1 4 5 1, C 1 6 4 5, D 1 4 6 5, E 6 4 1 5, F 6 1 5 5. O 1, o 4 e o 5 são maiores; o 6 é menor. As letras E e F descansam no 6: a casa é menor e mora no quadrado do relativo maior.
+- **Princípio de desenho:** o som vem primeiro. Cada letra ganha três ganchos de ouvido antes de ir para a mão: o caminho do baixo cantado, a cor dos acordes sem o baixo e uma música conhecida (a âncora). Uma letra só entra nas perguntas depois de ouvida e cantada.
+
+### 10.2 Estado
+
+| Entrega | Conteúdo | Estado |
+|---|---|---|
+| 1 | Seis letras como dados; treinos de som (passeio, ouvir e cantar, cantar antes de ouvir, que letra é em 5 níveis com tabela de trocas, ditado de graus, maior ou menor); passos com o baixo (fundamentais e terças, penta por acorde, girar os tons com a grade letra × tom, na música); base de 162 músicas com dois selos; cartão do curso de ouvido; sessões guiadas; mapa de ouvido; painel; regras; dúvidas da trilha | pronta |
+| 2 | Nível 7 de Que letra é? com trechos de música real; músicas com duas letras; ficha livre; cola do set; escuta de mãos livres; mais músicas conferidas na gravação | a fazer |
+| 3 | Bases por estilo (nível 6) e células de linha | a fazer |
+
+### 10.3 Arquivos e API (`QD.P`)
+
+- `p-core.js`: dados, áudio, regras da trilha, componentes e tela inicial. `p-ouvido.js`: os seis treinos sem o baixo. `p-baixo.js`: os quatro passos com o baixo. `p-base.js`: a base de músicas (`QD.pbase`).
+- **Letras:** `LET` (uma linha por roda: `{ id, d, h }`, com os graus e onde ela descansa; letra nova entra com uma linha aqui, e as telas, o sorteio, o mapa de ouvido e o painel seguem os dados), `BY[id]`, `FIFTHS` (os 12 tons pelo ciclo de quintas), `txt(letra)`, `names(k, letra)`, `frets(k, letra)` (casas das fundamentais na corda Mi), `where(k, letra)` (`Dó maior`, ou `Lá menor` quando a casa é o 6).
+- **Áudio** (formato de `QD.A.play`; os acordes da roda levam `w`, `i` e `r`: é a roda, o lugar nela e a volta): `spec(k, letra, { times, per, bpm, loop, bass, cad, nb, nk, bg, count })` (com `cad`, a cadência 1 4 5 1 em dois tempos por acorde, um compasso de respiro e a roda no tempo 12, sem contagem), `sing` (duas voltas com o baixo, duas sem ele, uma com), `before` (cadência, uma volta só com a bateria, duas voltas para conferir), `duo(k, a, b)` (as duas rodas de uma troca, uma volta cada), `tour(k)` (as seis em sequência, duas voltas cada, perto de dois minutos), `turn(letra, tons, { bass })` (a mesma roda por uma lista de tons, duas voltas em cada; `ki` diz o tom que está tocando; as duas são compridas e vêm com `chunk`), `tenth(pc, menor)` (fundamental na corda Mi, terça na corda Sol e as duas juntas, na voz do baixo), `songSpec(música)` (a roda da letra no tom da música quando ela encaixa; nas outras, os graus dela, um compasso por acorde) e `qspec(pergunta)` (a pergunta de Que letra é? no nível dela).
+- **Regras da trilha:** `rated(id)`, `open()`, `next()`, `today()`, `sung(id)`, `heard(id)`, `known(id)`, `weak(prefixo, lista)`, `keysFor(id, n, prefixo)`, `rounds(letras, n, prefixo)`, `turnLetter()`, `turnKeys(id, n)`, `turned(id)`, `bassLetter()`, `sesL()`, `plan(modo)`, `LV`, `PASS`, `rec()`, `cur()`, `swaps(últimas)`, `pairW`, `worst`, `TRICKY`, `ask(nível, anteriores)`, `tip(a, b)`, `mapHtml()`, `anchors(id)`, `anchorTxt(id)`, `anchorHtml(id)` (as âncoras com o link da gravação), `ytUrl(música)`, `pickSong(fora, letra)`. A seção 10.5 diz o que cada regra decide.
+- **No braço:** `pos(k, grau)` (`{ f, g, minor }`: a casa na corda Mi e a casa da terça oitavada na corda Sol) e `penta(pc, menor)` (as oito notas do desenho, `[corda, casa, grau do acorde]`; `PIV` dá o intervalo de cada grau).
+- **Componentes:** `loop(host, n, desenha, done, topo)` (como `U.loop`, com uma faixa em cima para o nível ou a letra e uma função para redesenhar a rodada), `slots(k, letra)`, `rows(k, letras, âncoras)` (uma linha por roda, com `mark(li, i)` para acender a que toca), `letterBar(atual, onPick, mais)`, `bassBtn()`, `rateMany(lista)` (várias avaliações num registro só), `songCard(música, onRate, { bare })` e `ytLink(música)`.
+- **Outros dados:** `BEATO` (as lições do curso de ouvido, na ordem), `beatoNext()`, `DV` (as dúvidas que a trilha deixou para o professor), `ui` (o que a tela inicial guarda entre um redesenho e outro) e `home(raiz)`.
+
+### 10.4 Dados e prefixos
+
+Tudo fica no mesmo ramo `quad`. Nada desta trilha vira item de repetição espaçada: as respostas vão para o registro com `keep`, e por isso não contam nos itens para rever do quadrado.
+
+| Prefixo | O que é | Resposta gravada |
+|---|---|---|
+| `p:t:TOM` | passeio ouvido até o fim; a contagem decide o tom do próximo | nenhuma |
+| `p:q:NÍVEL:LETRA` | Que letra é?, com o nível de 1 a 5 e a letra que tocou | a letra marcada |
+| `p:g:LETRA` | ditado de graus | os quatro graus marcados, como `1564` |
+| `p:m:M`, `p:m:m` | maior ou menor | `M` ou `m` |
+| `pS:LETRA` | ouvir e cantar (um toque) | `r3 G`: a avaliação e o tom |
+| `pA:LETRA` | cantar antes de ouvir (um toque) | `r2 D` |
+| `pF:LETRA`, `pP:LETRA` | fundamentais com terças; pentas (um toque) | `r3 C` |
+| `pG:LETRA:TOM` | girar os tons: uma casa da grade letra × tom | `r1`, `r2` ou `r3` |
+| `pM:MÚSICA` | tocar junto com uma música da base, pelo `id` dela | `r2` |
+| `pB:LIÇÃO` | curso de ouvido: 1 só ouvi, 2 pratiquei, 3 passei de 90% | `r3` |
+
+O tom gravado é sempre o do quadrado: `pS:E` com `r3 C` é a letra E em Lá menor.
+
+### 10.5 Como a trilha decide
+
+- **Letras abertas (`open`):** as que já foram ouvidas e cantadas (`pS`), mais A e B, que valem desde o começo para existir um par. Só as abertas entram em Que letra é? e nos passos com o baixo.
+- **Letra do dia (`today`):** letra nova entra uma por dia (duas no primeiro dia, A e B) e é ouvida e cantada. Feita a letra nova do dia, ou quando não há mais nenhuma, o dia é de revisão: a letra mais fraca em Cantar antes de ouvir. O dia sai de `Date.now`, o que deixa o teste mexer no relógio.
+- **Sessão de ouvido (`plan('sem')`):** passeio (1), ouvir e cantar (4 rodadas com duas letras novas, 3 com uma) ou cantar antes de ouvir (3) e Que letra é? (10). Dez respostas por dia deixam um nível passar com um erro.
+- **Sessão com baixo (`plan('com')`):** fundamentais e terças (1), penta por acorde (1), girar os tons (6 tons) e na música (1), os quatro na mesma letra. A letra é a de `bassLetter()`: a aberta com menos coisa feita com o instrumento (os dois passos no braço, os tons que saíram e uma música tocada). Ela vai gravada na sessão (`L`), e os módulos a leem com `sesL()`. Numa rodada avulsa, cada passo puxa a letra que mais precisa dele.
+- **Níveis de Que letra é? (`LV`):** 1 pares de letras, em Dó; 2 as letras abertas, em Dó, com o baixo na frente; 3 tom sorteado, com cadência antes; 4 só os acordes; 5 só o baixo. Sobe com nove em dez em dois dias diferentes (`D.passed`). Os níveis 6 (outra levada) e 7 (trecho de música real) ficaram para as outras entregas.
+- **Sorteio (`ask`):** os pares mais trocados nas últimas 40 respostas saem mais vezes; no nível 1 os pares de `TRICKY` (B e D, C e D, A e E, E e F) ganham peso; a mesma letra nunca sai três vezes seguidas.
+- **Tabela de trocas (`swaps`):** para cada letra que tocou, quantas vezes cada letra foi marcada. Sai do registro, porque a resposta gravada é a letra marcada.
+- **Letra decorada (`known`):** nove em dez nas últimas dez respostas do nível 3 para cima (`heard`) e o caminho cantado antes de ouvir em três tons seguidos (`sung`).
+- **Tons:** em ouvir e cantar e em cantar antes de ouvir, cada letra roda pelos tons em que tocou menos, na ordem das quintas, a partir de Dó. Em girar os tons, vêm primeiro os tons que ainda não saíram, na ordem das quintas; quando os 12 da letra saíram, a passagem vem sorteada.
+
+### 10.6 Os treinos
+
+| Módulo | Modo | O que faz | Tipo em `QD.cur` |
+|---|---|---|---|
+| `ppasseio` Passeio pelas seis | sem | as seis rodas em sequência no mesmo tom; a tela acende a letra e o compasso que tocam | `study` |
+| `pouvir` Ouvir e cantar | sem | uma letra num tom: cinco voltas (duas com o baixo, duas sem ele, uma com) e um toque | `rate` |
+| `pcantar` Cantar antes de ouvir | sem | cadência, uma volta só com a bateria para cantar, duas voltas da base para conferir e um toque | `rate` |
+| `pletra` Que letra é? | sem | a roda toca e a letra é marcada; no erro, as duas rodas tocam em seguida, no mesmo tom, com a dica do par e as âncoras | `pick` |
+| `pditado` Ditado de graus | sem | os quatro graus no teclado em T; qualquer uma das seis rodas, em tom sorteado, com cadência | `fnN` |
+| `pmm` Maior ou menor | sem | rodadas alternadas: um acorde solto, ou a fundamental com a terça oitavada na voz do baixo; a correção mostra as duas casas no braço | `pick` |
+| `pfund` Fundamentais e terças | com | a roda inteira na corda Mi, da casa 0 à 12, com a terça oitavada de cada acorde na corda Sol; base em loop sem baixo | `rate` |
+| `ppenta` Uma penta por acorde | com | base lenta (dois compassos por acorde) e o desenho da penta de cada acorde | `rate` |
+| `pgirar` Girar os tons | com | uma passagem por n tons, duas voltas em cada; um toque avalia a passagem e os tons marcados ficam como travados | `rate`, com `keys` |
+| `pmusica` Na música | com | uma música da base (âncora primeiro); o tom e os acordes ficam fechados até a casa ser procurada de ouvido | `rate`, com `song` |
+
+- Ouvir e cantar ficou com cinco voltas por tom, e não oito, para três tons caberem em três minutos.
+- Nos módulos com rodadas por letra, uma barra de letras (`.qd-lbar`) troca a letra da rodada. Em Ouvir e cantar ela traz também a próxima letra nova: a sessão guiada abre uma letra por dia, mas dá para adiantar numa rodada avulsa.
+- As pentas: na maior, o dedo 2 na fundamental (corda Mi: casas f e f+2; Lá e Ré: f-1 e f+2; Sol: f-1 e f+1); na menor, o dedo 1 (Mi: f e f+3; Lá, Ré e Sol: f e f+2). O 3 e o b3 da corda Sol são a terça oitavada da aula.
+
+### 10.7 Base de músicas (`p-base.js`)
+
+- **Formato:** `{ id, L, tp, t, by, est, fam, mk, k, casa, tom, onde, g, a, c, muda, fora, conf, obs, u, app }`. `L` é a letra (`X`: fora das seis, para caçar). `tp`: 0 encaixa na roda, 1 é a mesma roda em outro começo, 2 é variação, 3 é outra roda. `k` é o tom do quadrado; `casa`, 6 quando a música descansa no 6; `tom`, como o tom costuma ser dito. `onde` é o trecho lido; `g`, os graus dele; `a`, os acordes; `c`, as casas das fundamentais na corda Mi. `muda` diz o que a variação troca e `fora`, o que sai do quadrado. `mk`: C muito conhecida, G do gosto de quem estuda, A citada na aula, S do set da banda, N âncora da letra. `u` é o endereço da cifra (só o caminho, quando é do Cifra Club).
+- **Como foi feita:** um programa leu 890 cifras de 199 artistas no Cifra Club e converteu os acordes em graus do tom maior do quadrado. As que entraram foram revistas uma a uma. `conf` diz o que mais confirma a leitura (Wikipedia, Hooktheory ou a aula). São 154 músicas nas seis letras (81 encaixam, 7 são a mesma roda em outro começo e 66 são variações) e 8 para caçar.
+- **O que ela garante e o que não:** a leitura em graus vem da cifra. Cifra não diz quanto dura cada acorde nem garante o tom da gravação.
+- **Dois selos:** "pela cifra" e "conferida". Só é conferida a música que passou pela regra da seção 8.7 (cifra de fonte confiável e tom ouvido na gravação). Há dois jeitos de marcar: `app:'id'`, quando o gabarito dela está em `songs.js` (o vídeo e o que se ouviu nele vêm de lá), ou `v:1` com `yt` (o vídeo ouvido) e `vg` (o que se ouviu), na própria linha. Hoje são as sete de `songs.js`.
+- **Âncoras:** três por letra, todas músicas que encaixam. Das 18, três estão conferidas (With or Without You, Stand by Me e Zombie).
+- **Acordes e casas por extenso:** `a` e `c` vêm escritos na linha. Quem mudar `k` ou `g` reescreve os dois. O teste de lógica confere as 162 linhas contra a teoria do app (`QD.mods.musicas.chord` e `QD.mods.saidas.evs`): fundamental, maior ou menor, baixo depois da barra e casa na corda Mi.
+
+### 10.8 Tela inicial e ganchos de teste
+
+- **Cartões, na ordem:** sessões (`.qd-today`, `.qd-up`), as seis letras (`.qd-let[data-l]`), mapa de ouvido (`.qd-map`), treinos (`.qd-pmods`), Beato de hoje (`.qd-beato`, `.qd-bt`), painel (`.qd-ppanel`, com a tabela de trocas `.qd-sw .qd-sc` e a grade `.qd-lk`), base de músicas (`.qd-base`, fechada até abrir), dúvidas (com `.qd-dvs`, as que a trilha deixou, e `.qd-dva`, anotar) e regras da aula.
+- **Seletor de trilha:** `.qd-space [data-sp="q"]` e `[data-sp="p"]`.
+- **Nos treinos:** `.qd-tour .qd-tr[data-l]` (uma roda; `.now` na que toca), `.qd-lbar [data-l]` (barra de letras), `.qd-phase` (em que volta a base está), `.qd-duo` (ouvir as duas de novo), `.qd-n13` (o braço da casa 0 à 12), `.qd-pb[data-d]` (o desenho de uma penta), `.qd-bb` (ligar o baixo da base), `.qd-keys .qd-kc[data-k]` (um tom da passagem), `.qd-ord [data-o]` (quintas ou sorteio), `.qd-now` (o tom que toca e o seguinte), `.qd-show` e `.qd-reveal` (mostrar o tom e os acordes), `.qd-other` (trocar de música).
+- **Na base:** `.qd-bl [data-l]` (letra), `.qd-bf [data-f]` (estilo), `.qd-fav` (do meu gosto), `.qd-song[data-s]` (uma música; abre a ficha `.qd-sg`).
+- A tela inicial é redesenhada a cada registro. O que precisa sobreviver ao redesenho (filtros, música aberta, base aberta, a correia) fica em `QD.P.ui`.
+
+### 10.9 Testes
+
+- **Lógica (`tests/quadrado.test.js`):** as letras e os tons; cada especificação de áudio (cadência, níveis, voltas com e sem baixo, passeio, viradas de tom, terça oitavada); letras abertas e letra do dia ao longo de uma semana, com o relógio movido; níveis, sorteio e tabela de trocas; as dicas de cada par e o mapa de ouvido; terças e pentas nos 12 tons; a grade letra × tom; as 162 músicas da base, os selos e as âncoras; os módulos e o registro próprio.
+- **Interface (`tests/ui_test.py`):** o seletor e a volta ao quadrado sem nenhuma mudança nas sessões, na evolução por semana e nos itens para rever; a sessão de ouvido do primeiro dia; o dia seguinte, com a letra C; os cinco níveis; cada treino e cada passo com o baixo; a sessão com baixo numa letra só; a base, com as 162 fichas medidas em 390 px; o cartão do curso de ouvido; mapa, painel, regras e dúvidas. No áudio, as marcas `nb`, `nk` e `bv` são ouvidas só na voz do baixo, fora do tempo real.
+
+### 10.10 Pontos em aberto
+
+1. **Âncoras na gravação:** 15 das 18 âncoras ainda têm o selo "pela cifra". Falta ouvir o tom e a roda de cada uma na gravação e marcar como na seção 10.7. A primeira é "Árvore" (Edson Gomes): na aula ela foi lida como 6 1 5 5, e a cifra abre com Lám, Dó, Sol e depois alterna os acordes aos pares.
+2. **Pentas:** os desenhos vieram da fala e do que foi tocado na aula, sem os quadros do vídeo. Confirmar com o professor o dedo 2 na fundamental (maior), o dedo 1 (menor) e se valem com a tônica na corda Lá.
+3. **Terça oitavada:** a aula deu a fundamental na corda Mi e a terça na corda Sol. Falta a regra com a fundamental na corda Lá.
+4. **Letra F:** confirmar se é 6 1 5 5, com dois compassos no 5. Na base ela é rara: seis músicas encaixam, contando "Árvore".
+5. **Letra B:** confirmar se é um compasso em cada acorde, voltando ao 1 no quarto.
+6. **Duração dos acordes:** as bases tocam um compasso por acorde. As gravações nem sempre.
+7. **Que letra é?, níveis 6 e 7:** outra levada e trecho de música real. O nível 7 depende de mais músicas conferidas.
+8. **Ficha livre, cola do set, escuta de mãos livres e músicas com duas letras:** segunda entrega.
+9. **Curso de ouvido:** o cartão guarda só o que foi marcado com um toque. As duas lições do Permutation Trainer não têm página de escuta: o link vai para o capítulo.

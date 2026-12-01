@@ -3,7 +3,7 @@
    A ponte com o app principal é window.BS, definida no fim do script de index.html. */
 (function(){
 'use strict';
-const QD = window.QD = { ver:1, mods:{}, order:[], cur:null };
+const QD = window.QD = { ver:1, mods:{}, order:[], porder:[], cur:null };
 const B = () => window.BS;
 function mod(n, m){ return ((n % m) + m) % m; }
 function isO(x){ return !!x && typeof x === 'object' && !Array.isArray(x); }
@@ -151,7 +151,8 @@ function setPf(patch){ mut(q => { q.pf = Object.assign({}, q.pf, patch, { t: Dat
 QD.D = { get: qd, mut, grade, rate, queue, dayN, entries, acc, passed, dueCount, setPf, IV };
 
 /* ===================== Áudio ===================== */
-// Chord events: { at, dur (beats), pc, q, b (bass pc), nb (no bass), one (single MIDI note), v (explicit MIDI notes) }.
+// Chord events: { at, dur (beats), pc, q, b (bass pc), nb (no bass), nk (no keys), one (single MIDI note), v (explicit MIDI notes),
+// bv (explicit MIDI notes on the bass voice) }.
 const QI = { M:[0,4,7], m:[0,3,7], d:[0,3,6], A:[0,4,8], M7:[0,4,7,11], m7:[0,3,7,10], '7':[0,4,7,10], '6':[0,4,7,9], d7:[0,3,6,9], h7:[0,3,6,10] };
 function band(pc, lo){ return lo + mod(pc - lo, 12); }
 // Each pitch class keeps a fixed register, so common tones stay put and the root is not always the lowest key.
@@ -182,12 +183,13 @@ function sched(sp, ts, spb, p){
   sp.chords.forEach(c => {
     const t = ts + c.at * spb, len = c.dur * spb;
     if (c.q){
-      const v = voice(c.pc, c.q);
+      const v = c.nk ? [] : voice(c.pc, c.q);
       v.forEach(m => X.taKeys(t, m, Math.max(0.3, len - 0.06), 0.07, p.bus));
       if (sp.comp !== false && c.dur >= 4) for (let k = 2; k < c.dur; k += 2) v.forEach(m => X.taKeys(t + k * spb, m, 0.9 * spb, 0.04, p.bus));
       if (!c.nb){ const bm = bassM(c.b != null ? c.b : c.pc); for (let k = 0; k < c.dur; k += 2) vBass(ctx, t + k * spb, bm, Math.min(1.7, c.dur - k) * spb, k ? 0.2 : 0.26, p.bbus); }
     }
     if (c.v) c.v.forEach(m => X.taKeys(t, m, Math.max(0.3, len - 0.06), 0.09, p.bus));
+    if (c.bv) c.bv.forEach(m => vBass(ctx, t, m, Math.max(0.3, len - 0.06), 0.26, p.bbus));
     if (c.one != null) X.taKeys(t, c.one, Math.max(0.3, len - 0.05), 0.16, p.bus);
     if (p.onChord) p.timers.push(setTimeout(() => { if (!p.stopped) p.onChord(c); }, Math.max(0, (t - ctx.currentTime) * 1000)));
   });
@@ -200,26 +202,43 @@ function stop(){
   try { const now = B().TA.ctx.currentTime; p.bus.gain.cancelScheduledValues(now); p.bus.gain.setValueAtTime(p.bus.gain.value, now); p.bus.gain.linearRampToValueAtTime(0, now + 0.08); setTimeout(() => { try { p.bus.disconnect(); } catch(e){} }, 400); } catch(e){}
   if (p.onEnd) p.onEnd();
 }
-// sp: { bpm, beats, chords, drums, bass (0/1), loop, times, count, comp }.
+// A long base cut into stretches of sp.chunk beats (a whole number of bars), each one with its own chords counted from zero.
+function slices(sp){
+  const out = [];
+  for (let from = 0; from < sp.beats; from += sp.chunk){
+    const to = Math.min(sp.beats, from + sp.chunk);
+    out.push(Object.assign({}, sp, { beats: to - from, chords: sp.chords.filter(c => c.at >= from && c.at < to).map(c => Object.assign({}, c, { at: c.at - from })) }));
+  }
+  return out;
+}
+// sp: { bpm, beats, chords, drums, bass (0/1), bg (bass gain, 1 when absent), loop, times, count, comp, chunk }.
+// chunk: the base is scheduled a stretch at a time, a little before each stretch starts, so that minutes of music
+// do not create thousands of audio nodes at once.
 function play(sp, o){
   const X = B(), ctx = X.taInit(); if (!ctx){ X.toast('Este navegador não toca áudio.'); return null; }
   X.taStop(); stop();
   const bus = ctx.createGain(); bus.gain.value = 1; bus.connect(X.TA.master);
-  const bbus = ctx.createGain(); bbus.gain.value = sp.bass ? 1 : 0; bbus.connect(bus);
+  const bbus = ctx.createGain(); bbus.gain.value = sp.bass ? (sp.bg || 1) : 0; bbus.connect(bus);
   const spb = 60 / sp.bpm, p = { bus, bbus, timers:[], stopped:false, onChord: o && o.onChord, onEnd: o && o.onEnd, sp };
   AU.cur = p;
   let t0 = ctx.currentTime + 0.12;
   if (sp.count){ for (let i = 0; i < 4; i++) X.taHat(t0 + i * spb, i ? 0.2 : 0.32, bus); t0 += 4 * spb; }
-  const dur = sp.beats * spb; let rep = 0;
+  const dur = sp.beats * spb, parts = sp.chunk > 0 && sp.beats > sp.chunk ? slices(sp) : [sp]; let rep = 0;
   const cycle = ts => {
     if (p.stopped) return;
-    sched(sp, ts, spb, p); rep++;
+    let at = 0;
+    parts.forEach((pc, j) => {
+      const t = ts + at * spb; at += pc.beats;
+      if (!j) sched(pc, t, spb, p);
+      else p.timers.push(setTimeout(() => { if (!p.stopped) sched(pc, t, spb, p); }, Math.max(0, (t - ctx.currentTime - 1.5) * 1000)));
+    });
+    rep++;
     if (sp.loop || rep < (sp.times || 1)) p.timers.push(setTimeout(() => cycle(ts + dur), Math.max(0, (ts + dur - ctx.currentTime - 0.3) * 1000)));
     else p.timers.push(setTimeout(() => { if (AU.cur === p) stop(); }, Math.max(0, (ts + dur - ctx.currentTime) * 1000 + 500)));
   };
   cycle(t0); return p;
 }
-function setBass(on){ const p = AU.cur; if (!p) return; try { const now = B().TA.ctx.currentTime; p.bbus.gain.cancelScheduledValues(now); p.bbus.gain.setTargetAtTime(on ? 1 : 0, now, 0.03); } catch(e){} p.sp.bass = on ? 1 : 0; }
+function setBass(on){ const p = AU.cur; if (!p) return; try { const now = B().TA.ctx.currentTime; p.bbus.gain.cancelScheduledValues(now); p.bbus.gain.setTargetAtTime(on ? (p.sp.bg || 1) : 0, now, 0.03); } catch(e){} p.sp.bass = on ? 1 : 0; }
 function ch(k, d, at, dur, o){ const nt = deg(k, d); return Object.assign({ at, dur, pc: nt.pc, q: TQ[d - 1], d }, o || {}); }
 // Same, with the degree counted from the minor tonic of the square.
 function mch(k, d, at, dur, nat, o){ const nt = mdeg(k, d); return Object.assign({ at, dur, pc: nt.pc, q: mq(d, nat), d }, o || {}); }
@@ -237,7 +256,7 @@ function cadence(k, then, o){
   return { bpm: o.bpm || 80, beats: at, chords, drums:false, bass:1, comp:false, count:false };
 }
 function one(pc, o){ o = o || {}; return { bpm:60, beats: o.beats || 2, chords:[{ at:0, dur: o.beats || 2, one: band(pc, o.lo || 48) }], drums:false, bass:0, count:false }; }
-QD.A = { play, stop, sched, seq, cadence, one, voice, block, bassM, setBass, playing: () => !!AU.cur };
+QD.A = { play, stop, sched, slices, seq, cadence, one, voice, block, bassM, setBass, playing: () => !!AU.cur };
 
 /* ===================== Componentes ===================== */
 function el(tag, cls, html){ const e = document.createElement(tag); if (cls) e.className = cls; if (html != null) e.innerHTML = html; return e; }
@@ -306,7 +325,8 @@ QD.U = { el, btn, pad, padM, notes, slots, neck, shapeNeck, rate3, fb, loop, pla
 // The home screen lists the modules in course order, whatever order the files load in. Unknown ids go last.
 const ORD = ['decorar','desenhos','sensacoes','menor','saidas','forma','musicas','cores'];
 function ordOf(id){ const i = ORD.indexOf(id); return i < 0 ? ORD.length : i; }
-QD.reg = function(m){ QD.mods[m.id] = m; if (QD.order.indexOf(m.id) < 0) QD.order.push(m.id); QD.order.sort((a, b) => ordOf(a) - ordOf(b)); };
+// A module of the progressions trail (sp:'p') goes to its own list, in load order, and stays out of the square's home, sessions and panel.
+QD.reg = function(m){ QD.mods[m.id] = m; const o = m.sp === 'p' ? QD.porder : QD.order; if (o.indexOf(m.id) < 0) o.push(m.id); QD.order.sort((a, b) => ordOf(a) - ordOf(b)); };
 
 /* ===================== Casca da aba ===================== */
 const ST = { view:'home', run:null, clock:null };
@@ -322,10 +342,19 @@ function fmtD(ts){ const d = new Date(ts); return String(d.getDate()).padStart(2
 function stopClock(){ if (ST.clock){ clearInterval(ST.clock); ST.clock = null; } }
 function startClock(node, t0){ stopClock(); const up = () => { const s = Math.floor((Date.now() - t0) / 1000); node.textContent = Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }; up(); ST.clock = setInterval(up, 1000); }
 
+// Two trails share the tab: the square (q) and the progressions (p, in p-core.js). The choice is kept on the device.
+const LS_TRAIL = 'bass-studies-trail';
+function space(){ return QD.P && B() && B().lsGet(LS_TRAIL) === 'p' ? 'p' : 'q'; }
+function spaceBar(){
+  const w = el('div', 'chips qd-space'), s = space();
+  [['q','Quadrado'],['p','Progressões']].forEach(([id, n]) => { const b = B().chip(n, s === id, () => { B().lsSet(LS_TRAIL, id); home(); }, 'qd-sp'); b.dataset.sp = id; w.appendChild(b); });
+  return w;
+}
 function home(){
   const r = root(); if (!r || !B()) return;
   ST.view = 'home'; ST.run = null; stop(); stopClock(); r.innerHTML = '';
-  const q = qd(), due = dueCount(), last = q.ses.length ? q.ses[q.ses.length - 1] : null;
+  if (QD.P){ r.appendChild(spaceBar()); if (space() === 'p'){ QD.P.home(r); return; } }
+  const q = qd(), due = dueCount(), mine = q.ses.filter(s => !s.sp), last = mine.length ? mine[mine.length - 1] : null;
   const c1 = el('div', 'card');
   c1.appendChild(el('h2', '', 'Quadrado mágico'));
   c1.appendChild(el('p', 'qd-lead', '<b>1</b> tônica · <b>5</b> dominante · <b>6</b> relativa · <b>4</b> subdominante'));
@@ -348,11 +377,12 @@ function home(){
   r.appendChild(panel()); r.appendChild(doubts()); r.appendChild(rules());
 }
 function startPlan(mode){ run(PLANS[mode].filter(b => QD.mods[b[0]] && QD.mods[b[0]][b[1]]).map(([m, md, n]) => ({ m, mode: md, n })), mode, false); }
-function startFree(m, mode){ run([{ m, mode, n: (QD.mods[m].free && QD.mods[m].free[mode]) || 10 }], mode, true); }
-function run(blocks, mode, free){ ST.view = 'run'; ST.run = { blocks, i:0, mode, free, t0: Date.now(), res:[], saved:false }; step(); }
+function startFree(m, mode, extra){ run([{ m, mode, n: (QD.mods[m].free && QD.mods[m].free[mode]) || 10 }], mode, true, extra); }
+// extra: fields that go into the saved session as they are (the progressions trail marks its sessions with sp:'p').
+function run(blocks, mode, free, extra){ ST.view = 'run'; ST.run = { blocks, i:0, mode, free, extra, t0: Date.now(), res:[], saved:false }; step(); }
 function saveSes(){
   const R = ST.run; if (!R || R.saved || !R.res.some(x => x.n > 0)) return; R.saved = true;
-  mut(q => { q.ses.push({ ts: R.t0, mode: R.mode, min: Math.max(1, Math.round((Date.now() - R.t0) / 60000)), res: R.res, t: Date.now() }); });
+  mut(q => { q.ses.push(Object.assign({ ts: R.t0, mode: R.mode, min: Math.max(1, Math.round((Date.now() - R.t0) / 60000)), res: R.res, t: Date.now() }, R.extra || {})); });
 }
 function step(){
   const R = ST.run, r = root(); stop(); r.innerHTML = '';
@@ -373,14 +403,22 @@ function finish(){
   const c = el('div', 'card'); c.appendChild(el('h2', '', R.free ? 'Rodada registrada' : 'Sessão registrada'));
   const min = Math.max(1, Math.round((Date.now() - R.t0) / 60000));
   c.appendChild(el('p', 'small muted', min + ' min · ' + (R.mode === 'com' ? 'com o baixo' : 'sem o baixo')));
-  R.res.forEach(x => { if (x.n) c.appendChild(el('p', '', '<b>' + QD.mods[x.m].n + ':</b> ' + x.ok + ' de ' + x.n + (R.mode === 'com' ? ' com esforço ou fluente' : ' certas'))); });
+  // unit: what the count of a module means, when it is neither right answers nor the one-tap rating with the bass.
+  R.res.forEach(x => { if (x.n) c.appendChild(el('p', '', '<b>' + QD.mods[x.m].n + ':</b> ' + x.ok + ' de ' + x.n + ' ' + (QD.mods[x.m].unit || (R.mode === 'com' ? 'com esforço ou fluente' : 'certas')))); });
   c.appendChild(el('p', 'small muted', 'Queda de um dia para o outro é parte do processo: olhe a evolução por semana, no painel.'));
   const row = el('div', 'row');
-  if (R.free) row.appendChild(btn('Mais uma rodada', 'primary', () => run(R.blocks.map(b => ({ m:b.m, mode:b.mode, n:b.n })), R.mode, true)));
+  if (R.free) row.appendChild(btn('Mais uma rodada', 'primary', () => run(R.blocks.map(b => ({ m:b.m, mode:b.mode, n:b.n })), R.mode, true, R.extra)));
   row.appendChild(btn('Voltar', (R.free ? '' : 'primary ') + 'qd-back', home)); c.appendChild(row); r.appendChild(c);
 }
 
 function boxCls(it){ if (!it) return ''; const b = it.b || 0; return b >= 4 ? 'p3' : b >= 2 ? 'p2' : 'p1'; }
+// Accuracy by week, last six weeks, of the answers whose id passes the test. Null when there is none.
+// Each trail shows its own: the ids of the progressions start with p, the ones of the square never do.
+function weeks(test){
+  const wk = {}; qd().log.forEach(e => { if (!test(e[1])) return; const w = Math.floor((dayN(e[0]) + 3) / 7); const o = wk[w] || (wk[w] = { n:0, ok:0 }); o.n++; o.ok += e[2]; });
+  const ws = Object.keys(wk).map(Number).sort((a, b) => a - b).slice(-6); if (!ws.length) return null;
+  return el('div', 'qd-weeks', ws.map(w => { const o = wk[w], p = Math.round(100 * o.ok / o.n); return '<div class="qd-wk"><div class="bar"><i style="height:' + Math.max(6, p) + '%"></i></div><b class="mono">' + p + '%</b><span class="small muted">' + fmtD((w * 7 - 3) * 86400000 + 43200000) + '</span><span class="small muted">' + o.n + ' resp.</span></div>'; }).join(''));
+}
 // Coverage grid: one row per key, the box of each item prefix and the one-tap rating with the bass.
 function cover(q, heads, lab, pre, st){
   return '<div class="qd-grid"><div class="gh"></div>' + heads.map(x => '<div class="gh">' + x + '</div>').join('') + KEYS.map(k => { const s = q.st[st + k.id]; return '<div class="gk">' + lab(k) + '</div>' + pre.map(p => '<div class="gc ' + boxCls(q.it[p + k.id]) + '"></div>').join('') + '<div class="gc ' + (s ? 'p' + s.r : '') + '"></div>'; }).join('') + '</div>';
@@ -399,11 +437,8 @@ function panel(){
   // A module may add its own lines to this table with rows().
   const more = QD.order.map(id => QD.mods[id].rows ? QD.mods[id].rows() : '').join('');
   c.appendChild(el('div', 't-tbl', '<table><tr><th>Função de ouvido</th><th>Acerto</th><th></th></tr>' + earRows(/^s:2[ab]:/, String, FN) + minor + more + '</table>'));
-  const wk = {}; q.log.forEach(e => { const w = Math.floor((dayN(e[0]) + 3) / 7); const o = wk[w] || (wk[w] = { n:0, ok:0, t:e[0] }); o.n++; o.ok += e[2]; });
-  const ws = Object.keys(wk).map(Number).sort((a, b) => a - b).slice(-6);
-  if (ws.length) c.appendChild(el('div', 'qd-weeks', ws.map(w => { const o = wk[w], p = Math.round(100 * o.ok / o.n); return '<div class="qd-wk"><div class="bar"><i style="height:' + Math.max(6, p) + '%"></i></div><b class="mono">' + p + '%</b><span class="small muted">' + fmtD((w * 7 - 3) * 86400000 + 43200000) + '</span><span class="small muted">' + o.n + ' resp.</span></div>'; }).join('')));
-  else c.appendChild(el('p', 'small muted', 'A evolução por semana aparece aqui depois das primeiras respostas.'));
-  const ns = q.ses.length; if (ns) c.appendChild(el('p', 'small muted', ns + (ns === 1 ? ' sessão registrada' : ' sessões registradas') + ', ' + q.ses.reduce((s, x) => s + (x.min || 0), 0) + ' min no total.'));
+  c.appendChild(weeks(id => id.charAt(0) !== 'p') || el('p', 'small muted', 'A evolução por semana aparece aqui depois das primeiras respostas.'));
+  const mine = q.ses.filter(s => !s.sp), ns = mine.length; if (ns) c.appendChild(el('p', 'small muted', ns + (ns === 1 ? ' sessão registrada' : ' sessões registradas') + ', ' + mine.reduce((s, x) => s + (x.min || 0), 0) + ' min no total.'));
   return c;
 }
 function doubts(){
@@ -452,5 +487,5 @@ QD.onTab = function(id, prev){
 };
 // Called when saved data changes (another device, a reset): refreshes the summary, never an exercise in progress.
 QD.onData = function(){ const x = B(); if (!x || x.S.ui.tab !== 'quadrado' || ST.view !== 'home') return; const a = document.activeElement; if (a && a.tagName === 'INPUT' && root() && root().contains(a)) return; home(); };
-QD.home = home; QD.state = ST; QD.plans = PLANS;
+QD.home = home; QD.state = ST; QD.plans = PLANS; QD.run = run; QD.startFree = startFree; QD.sh = { root, fmtD, doubts, boxCls, weeks };
 })();

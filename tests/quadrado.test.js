@@ -652,8 +652,11 @@ t('módulos registrados com os dois modos', () => {
   // course order on the home screen, even though m-menor.js, m-saidas.js and m-forma.js load after m-cores.js
   assert.deepStrictEqual(QD.order, ['decorar','desenhos','sensacoes','menor','saidas','forma','musicas','cores']);
   assert.ok(FILES.indexOf('m-menor.js') > FILES.indexOf('m-cores.js') && FILES.indexOf('m-saidas.js') < FILES.indexOf('m-forma.js'));
-  // the songs module comes last: it needs the exits and the form modules, and its answer keys (songs.js) before it
-  assert.ok(FILES.indexOf('m-musicas.js') === FILES.length - 1 && FILES.indexOf('songs.js') === FILES.length - 2 && FILES.indexOf('m-forma.js') < FILES.indexOf('songs.js'));
+  // the songs module comes last among the files of the square: it needs the exits and the form modules, and its answer keys (songs.js) before it
+  const SQF = FILES.filter(f => !/^p-/.test(f));
+  assert.ok(SQF.indexOf('m-musicas.js') === SQF.length - 1 && SQF.indexOf('songs.js') === SQF.length - 2 && SQF.indexOf('m-forma.js') < SQF.indexOf('songs.js'));
+  // the progressions trail loads after the whole square, its core first: it reuses the chord parser of the songs module and the audio of the exits
+  assert.deepStrictEqual(FILES.slice(SQF.length), ['p-core.js','p-base.js','p-ouvido.js','p-baixo.js']);
   // guided sessions keep their size: 28 questions without the bass, 12 tasks with it
   assert.deepStrictEqual(Object.keys(QD.plans).map(p => QD.plans[p].reduce((s, b) => s + b[2], 0)), [28, 12]);
   assert.deepStrictEqual(QD.plans.sem.map(b => b[0]), ['decorar','desenhos','sensacoes','menor','saidas','forma']); assert.deepStrictEqual(QD.plans.com.map(b => b[0]), QD.plans.sem.map(b => b[0]).concat(['musicas']));
@@ -662,5 +665,250 @@ t('módulos registrados com os dois modos', () => {
   assert.deepStrictEqual(QD.plans.sem.map(b => b[2]), [5, 4, 10, 3, 3, 3]); assert.deepStrictEqual(QD.plans.com.map(b => b[2]), [3, 3, 1, 2, 1, 1, 1]);
   QD.order.forEach(id => { const m = QD.mods[id]; assert.ok(m.n && m.sub && typeof m.sem === 'function' && typeof m.com === 'function' && typeof m.status === 'function'); });
   Object.keys(QD.plans).forEach(p => QD.plans[p].forEach(b => assert.ok(QD.mods[b[0]] && QD.mods[b[0]][b[1]], b[0])));
+});
+/* ===================== Progressões: a trilha das seis rodas (p-*.js) ===================== */
+// The trail reads the day from Date.now, so the tests move the clock: noon of 02/12/2026 plus n days, one second for each answer.
+const P = QD.P, realNow = Date.now; let clock = null; Date.now = () => clock == null ? realNow() : clock;
+const DAY = 86400000, day0 = Date.UTC(2026, 11, 2, 15), onDay = d => { clock = day0 + d * DAY; }, tick = () => { clock += 1000; };
+const rateP = (id, r, note) => { tick(); D.rate(id, r, note); }, ansP = (lv, L, a) => { tick(); D.grade('p:q:' + lv + ':' + L, a === L, 900, a, true); };
+const SQ8 = ['decorar','desenhos','sensacoes','menor','saidas','forma','musicas','cores'];
+
+t('progressões: as seis letras são dados e ficam dentro do quadrado', () => {
+  assert.deepStrictEqual(P.LET.map(l => l.id + ' ' + P.txt(l)), ['A 1 5 6 4','B 1 4 5 1','C 1 6 4 5','D 1 4 6 5','E 6 4 1 5','F 6 1 5 5']);
+  P.LET.forEach(l => { assert.strictEqual(l.d.length, 4); l.d.forEach(d => assert.ok(T.SQ.indexOf(d) >= 0)); assert.strictEqual(l.h, l.d[0] === 6 ? 6 : 1); assert.strictEqual(P.BY[l.id], l); });
+  assert.strictEqual(new Set(P.LET.map(P.txt)).size, 6);
+  const C = T.KBY.C;
+  assert.deepStrictEqual(P.LET.map(l => P.names(C, l).join(' ')), ['Dó Sol Lám Fá','Dó Fá Sol Dó','Dó Lám Fá Sol','Dó Fá Lám Sol','Lám Fá Dó Sol','Lám Dó Sol Sol']);
+  assert.deepStrictEqual(P.LET.map(l => P.frets(C, l).join(' ')), ['8 3 5 1','8 1 3 8','8 5 1 3','8 1 5 3','5 1 8 3','5 8 3 3']);
+  assert.strictEqual(P.where(C, P.BY.A), 'Dó maior'); assert.strictEqual(P.where(T.KBY.G, P.BY.E), 'Mi menor'); assert.strictEqual(P.where(T.KBY.Db, P.BY.F), 'Sib menor');
+  // the cycle of fifths: the twelve keys, once each
+  assert.deepStrictEqual(P.FIFTHS.map(k => k.id), ['C','G','D','A','E','B','F#','Db','Ab','Eb','Bb','F']);
+  P.FIFTHS.forEach((k, i) => assert.strictEqual(T.mod(P.FIFTHS[(i + 1) % 12].pc - k.pc, 12), 7));
+});
+t('progressões: áudio das rodas, da cadência e das viradas de tom', () => {
+  const C = T.KBY.C, G = T.KBY.G, LA = P.BY.A, LE = P.BY.E, LF = P.BY.F;
+  const s = P.spec(G, LE);
+  assert.strictEqual(s.beats, 32); assert.strictEqual(s.chords.length, 8); assert.ok(s.count && s.bass === 1 && s.drums && !s.loop && s.bg === 1);
+  assert.deepStrictEqual(s.chords.slice(0, 4).map(c => [c.d, c.pc, c.q, c.at, c.i, c.r]), [[6,4,'m',0,0,0],[4,0,'M',4,1,0],[1,7,'M',8,2,0],[5,2,'M',12,3,0]]);
+  assert.deepStrictEqual(s.chords.slice(4).map(c => c.r), [1,1,1,1]); assert.ok(s.chords.every(c => c.w === 1 && !c.nb && !c.nk));
+  // with the cadence: 1 4 5 1 in two beats each, a bar of rest and the wheel on beat 12, without the count
+  const c = P.spec(C, LA, { cad:true });
+  assert.deepStrictEqual(c.chords.slice(0, 4).map(x => [x.d, x.at, x.dur]), [[1,0,2],[4,2,2],[5,4,2],[1,6,2]]); assert.ok(c.chords.slice(0, 4).every(x => !x.w));
+  assert.strictEqual(c.chords[4].at, 12); assert.strictEqual(c.beats, 44); assert.strictEqual(c.count, false);
+  // a loop for playing along: one turn that goes round, slow, bass off; and the bass in front
+  const lp = P.spec(C, LF, { loop:true, per:8, bpm:80, bass:0, bg:1.5 });
+  assert.ok(lp.loop && lp.times === 1 && lp.bass === 0 && lp.bg === 1.5 && lp.bpm === 80); assert.strictEqual(lp.beats, 32); assert.deepStrictEqual(lp.chords.map(x => x.dur), [8,8,8,8]); assert.deepStrictEqual(lp.chords.map(x => x.d), [6,1,5,5]);
+  // the five levels of "Que letra é?"
+  const q = lv => P.qspec({ L:'D', k: lv >= 2 ? T.KBY.Eb : C, lv }), wheel = sp => sp.chords.filter(x => x.w), cad = sp => sp.chords.filter(x => !x.w);
+  assert.ok(q(0).bg === 1.5 && q(1).bg === 1.5 && !cad(q(0)).length && !cad(q(1)).length && q(0).count && q(1).count);
+  [2,3,4].forEach(lv => { assert.strictEqual(cad(q(lv)).length, 4); assert.strictEqual(q(lv).bg, 1); assert.ok(cad(q(lv)).every(x => !x.nb && !x.nk), 'the cadence always has chords and bass'); });
+  assert.ok(wheel(q(2)).every(x => !x.nb && !x.nk)); assert.ok(wheel(q(3)).every(x => x.nb && !x.nk), 'level 4: chords only'); assert.ok(wheel(q(4)).every(x => x.nk && !x.nb), 'level 5: bass only');
+  [0,1,2,3,4].forEach(lv => { assert.strictEqual(wheel(q(lv)).length, 8); assert.deepStrictEqual(wheel(q(lv)).slice(0, 4).map(x => x.d), [1,4,6,5]); });
+  // heard and sung: two turns with the bass, two without, one more with it
+  const sg = P.sing(C, LA); assert.strictEqual(sg.beats, 80); assert.ok(sg.chords.every(x => !x.nk));
+  [0,1,2,3,4].forEach(r => { const tn = sg.chords.filter(x => x.r === r); assert.strictEqual(tn.length, 4); assert.ok(tn.every(x => x.nb === (r === 2 || r === 3 ? 1 : 0)), 'turn ' + r); });
+  // sung before hearing: the cadence, a turn with the drums alone, two turns to check
+  const bf = P.before(G, LE), w0 = bf.chords.filter(x => x.w && x.r === 0), w1 = bf.chords.filter(x => x.w && x.r > 0);
+  assert.strictEqual(bf.beats, 60); assert.strictEqual(bf.count, false); assert.ok(bf.drums); assert.strictEqual(bf.chords.filter(x => !x.w).length, 4);
+  assert.ok(w0.length === 4 && w0.every(x => x.nb && x.nk)); assert.ok(w1.length === 8 && w1.every(x => !x.nb && !x.nk)); assert.strictEqual(w0[0].at, 12);
+  // after a swap: one turn of each wheel, a bar between them
+  const du = P.duo(C, P.BY.B, P.BY.D); assert.strictEqual(du.beats, 36); assert.deepStrictEqual(du.chords.map(x => x.li), [0,0,0,0,1,1,1,1]);
+  assert.deepStrictEqual(du.chords.map(x => x.at), [0,4,8,12,20,24,28,32]); assert.deepStrictEqual(du.chords.map(x => x.d), [1,4,5,1,1,4,6,5]);
+  // the tour: the six wheels, two turns each, a bar between them, about two minutes
+  const tr = P.tour(G); assert.strictEqual(tr.chords.length, 48); assert.strictEqual(tr.beats, 6 * 36 - 4); assert.strictEqual(tr.chords[8].at, 36);
+  P.LET.forEach((l, li) => assert.deepStrictEqual(tr.chords.filter(x => x.li === li).map(x => x.d), l.d.concat(l.d)));
+  assert.ok(tr.beats * 60 / tr.bpm > 110 && tr.beats * 60 / tr.bpm < 150);
+  // turning the keys: two turns in each key, the chords follow the key, the bass starts off
+  const ks = [C, G, T.KBY.D], tk = P.turn(LA, ks); assert.strictEqual(tk.beats, 96); assert.strictEqual(tk.bass, 0); assert.strictEqual(P.turn(LA, [C], { bass:true }).bass, 1);
+  ks.forEach((k, ki) => { const cs = tk.chords.filter(x => x.ki === ki); assert.strictEqual(cs.length, 8); assert.strictEqual(cs[0].at, ki * 32); assert.deepStrictEqual(cs.slice(0, 4).map(x => x.pc), LA.d.map(d => T.deg(k, d).pc)); });
+  // the long bases are scheduled a stretch at a time: one wheel of the tour, one key of the turn. Nothing is lost or moved.
+  [[tr, 6], [P.turn(LA, P.FIFTHS), 12]].forEach(([sp, n]) => {
+    const ps = A.slices(sp); assert.strictEqual(ps.length, n); assert.strictEqual(ps.reduce((x, pc) => x + pc.beats, 0), sp.beats); assert.ok(sp.chunk % 4 === 0);
+    let from = 0; const back = []; ps.forEach(pc => { assert.strictEqual(pc.chords.length, 8); assert.strictEqual(pc.chords[0].at, 0); assert.ok(pc.bpm === sp.bpm && pc.drums && pc.bass === sp.bass); pc.chords.forEach(c => back.push(Object.assign({}, c, { at: c.at + from }))); from += pc.beats; });
+    assert.deepStrictEqual(back, sp.chords);
+  });
+  assert.strictEqual(P.sing(C, LA).chunk, undefined); assert.strictEqual(A.seq(C, [1,5,6,4]).chunk, undefined);
+  // the octave third: root on the Mi string, the third on the Sol string one fret ahead (major) or on the same fret (minor)
+  for (let pc = 0; pc < 12; pc++) [false, true].forEach(mn => {
+    const sp = P.tenth(pc, mn), r = sp.chords[0].bv[0], th = sp.chords[1].bv[0], f = r - T.STR[0].m;
+    assert.ok(f >= 1 && f <= 12 && r % 12 === pc); assert.strictEqual(th - T.STR[3].m, f + (mn ? 0 : 1)); assert.strictEqual(T.mod(th - r, 12), mn ? 3 : 4); assert.deepStrictEqual(sp.chords[2].bv, [r, th]);
+    assert.ok(sp.bass === 1 && !sp.drums && sp.chords.every(x => !x.q));
+  });
+});
+t('progressões: letras abertas, letra do dia e os planos das sessões', () => {
+  reset(); onDay(0);
+  assert.deepStrictEqual(P.open(), ['A','B']); assert.deepStrictEqual(P.today(), { kind:'novo', ids:['A','B'] }); assert.strictEqual(P.next(), 'A');
+  assert.deepStrictEqual(P.plan('sem'), [['ppasseio','sem',1],['pouvir','sem',4],['pletra','sem',10]]);
+  assert.deepStrictEqual(P.plan('com'), [['pfund','com',1],['ppenta','com',1],['pgirar','com',6],['pmusica','com',1]]);
+  ['sem','com'].forEach(md => P.plan(md).forEach(b => assert.ok(QD.mods[b[0]] && typeof QD.mods[b[0]][b[1]] === 'function', b[0])));
+  // two letters share four rounds; the keys go by fifths from Dó
+  assert.deepStrictEqual(P.rounds(['A','B'], 4, 'pS:').map(r => r[0] + r[1].id), ['AC','AG','BC','BG']);
+  assert.deepStrictEqual(P.rounds(['C'], 3, 'pS:').map(r => r[0] + r[1].id), ['CC','CG','CD']);
+  rateP('pS:A', 3, 'C'); assert.deepStrictEqual(P.today(), { kind:'novo', ids:['B'] }, 'still the first day: the B is missing');
+  rateP('pS:A', 2, 'G'); rateP('pS:B', 2, 'C');
+  // the two letters of the first day are done: the rest of the day is review, and no new letter comes in
+  assert.strictEqual(P.today().kind, 'rever'); assert.deepStrictEqual(P.open(), ['A','B']); assert.deepStrictEqual(P.plan('sem')[1], ['pcantar','sem',3]); assert.strictEqual(P.next(), 'C');
+  assert.deepStrictEqual(P.keysFor('A', 3, 'pS:').map(k => k.id), ['D','A','E'], 'the keys already used go to the end of the line');
+  // from the second day on, one new letter a day; it only goes to the questions after it was heard and sung
+  ['C','D','E','F'].forEach((L, i) => {
+    onDay(i + 1); assert.deepStrictEqual(P.today(), { kind:'novo', ids:[L] }); assert.deepStrictEqual(P.plan('sem')[1], ['pouvir','sem',3]);
+    assert.ok(P.open().indexOf(L) < 0); rateP('pS:' + L, 3, 'C'); assert.ok(P.open().indexOf(L) >= 0); assert.strictEqual(P.today().kind, 'rever');
+  });
+  onDay(6); assert.strictEqual(P.today().kind, 'rever'); assert.deepStrictEqual(P.open(), ['A','B','C','D','E','F']); assert.strictEqual(P.next(), null);
+  // review: the weakest letter in "Cantar antes de ouvir"; the ones never sung first, in the order of the letters
+  assert.deepStrictEqual(P.today().ids, ['A']);
+  rateP('pA:A', 3, 'C'); assert.deepStrictEqual(P.today().ids, ['B']);
+  ['B','C','D','E','F'].forEach(L => rateP('pA:' + L, L === 'D' ? 1 : 3, 'C')); assert.deepStrictEqual(P.today().ids, ['D']);
+  // sung before hearing in three keys in a row
+  assert.strictEqual(P.sung('A'), false); rateP('pA:A', 2, 'G'); rateP('pA:A', 3, 'D'); assert.strictEqual(P.sung('A'), true);
+  rateP('pA:A', 3, 'D'); assert.strictEqual(P.sung('A'), false, 'the same key twice does not count'); rateP('pA:A', 1, 'A'); assert.strictEqual(P.sung('A'), false);
+  // the letter of a session with the bass: the one with the least done with the instrument in hand
+  assert.strictEqual(P.bassLetter(), 'A'); assert.strictEqual(P.sesL(), null);
+  rateP('pM:a-sera', 2); assert.strictEqual(P.bassLetter(), 'B'); rateP('pP:B', 3, 'C'); rateP('pF:B', 2, 'C'); assert.strictEqual(P.bassLetter(), 'C');
+  tick(); P.rateMany(P.FIFTHS.map(k => ['pG:C:' + k.id, 2])); assert.strictEqual(P.bassLetter(), 'D'); rateP('pF:D', 1, 'C'); rateP('pP:D', 1, 'C'); rateP('pM:d-se', 1); assert.strictEqual(P.bassLetter(), 'E');
+  QD.state.run = { free:false, extra:{ sp:'p', L:'E' } }; assert.strictEqual(P.sesL(), 'E'); QD.state.run.free = true; assert.strictEqual(P.sesL(), null); QD.state.run = null;
+  // the letter that needs one step the most
+  assert.strictEqual(P.weak('pF:'), 'A'); rateP('pF:A', 3, 'C'); assert.strictEqual(P.weak('pF:'), 'C');
+  ['B','C','D','E','F'].forEach(L => rateP('pF:' + L, L === 'E' ? 1 : 2, 'C')); assert.strictEqual(P.weak('pF:'), 'E'); assert.strictEqual(P.weak('pF:', ['A','B']), 'B');
+  // only the songs of one letter, when a letter is given
+  for (let i = 0; i < 20; i++) assert.strictEqual(P.pickSong([], 'F').L, 'F');
+});
+t('progressões: que letra é, níveis, sorteio e tabela de trocas', () => {
+  reset(); onDay(0);
+  assert.strictEqual(P.LV.length, 5); assert.strictEqual(P.rec(), 0); assert.strictEqual(P.cur(), 0); assert.strictEqual(P.PASS, 10);
+  // level 1: a pair of open letters, in Dó; on the first day there is one pair only
+  for (let i = 0; i < 30; i++){ const q = P.ask(0, []); assert.deepStrictEqual(q.opts, ['A','B']); assert.ok(q.opts.indexOf(q.L) >= 0); assert.strictEqual(q.k.id, 'C'); }
+  // never the same letter three times in a row
+  const prev = []; for (let i = 0; i < 300; i++){ prev.push(P.ask(0, prev).L); if (i >= 2) assert.ok(!(prev[i] === prev[i - 1] && prev[i] === prev[i - 2])); }
+  // from level 2 on, any open letter; from level 3 on, the key is drawn
+  ['C','D'].forEach(L => rateP('pS:' + L, 3, 'C'));
+  const seenK = new Set(), seenL = new Set(); for (let i = 0; i < 300; i++){ const q = P.ask(2, []); assert.deepStrictEqual(q.opts, ['A','B','C','D']); seenK.add(q.k.id); seenL.add(q.L); }
+  assert.ok(seenK.size >= 10); assert.deepStrictEqual(Array.from(seenL).sort(), ['A','B','C','D']); assert.strictEqual(P.ask(1, []).k.id, 'C');
+  // the answer that is kept is the letter that was marked: the swap table reads it back
+  ansP(1, 'B', 'D'); ansP(1, 'B', 'D'); ansP(1, 'D', 'B'); ansP(1, 'B', 'B'); ansP(1, 'A', 'C');
+  const m = P.swaps(); assert.deepStrictEqual(m.B, { D:2, B:1 }); assert.deepStrictEqual(m.D, { B:1 }); assert.strictEqual(P.pairW(m, 'B', 'D'), 3); assert.strictEqual(P.pairW(m, 'D', 'B'), 3);
+  assert.strictEqual(P.worst(m, 'B'), 'D'); assert.strictEqual(P.worst(m, 'D'), 'B'); assert.strictEqual(P.worst(m, 'A'), 'C'); assert.strictEqual(P.worst(m, 'E'), null);
+  assert.deepStrictEqual(P.swaps(1), { A:{ C:1 } });
+  // the pair swapped the most comes out more often than any other
+  const cnt = {}; for (let i = 0; i < 1500; i++){ const k = P.ask(0, []).opts.join('|'); cnt[k] = (cnt[k] || 0) + 1; }
+  assert.strictEqual(Object.keys(cnt).length, 6); Object.keys(cnt).forEach(k => { if (k !== 'B|D') assert.ok(cnt['B|D'] > cnt[k], k + ' ' + cnt[k] + ' x B|D ' + cnt['B|D']); });
+  // a level is passed with nine in ten on two different days
+  reset(); onDay(0);
+  const round = (lv, miss) => { for (let i = 0; i < 10; i++) ansP(lv, 'A', i < miss ? 'B' : 'A'); };
+  round(1, 1); assert.strictEqual(P.rec(), 0, 'one day is not enough'); onDay(1); round(1, 2); assert.strictEqual(P.rec(), 0, 'eight in ten does not pass'); onDay(2); round(1, 1); assert.strictEqual(P.rec(), 1);
+  onDay(3); round(2, 0); onDay(4); round(2, 0); assert.strictEqual(P.rec(), 2); assert.strictEqual(P.cur(), 2);
+  D.setPf({ pl: 4 }); assert.strictEqual(P.cur(), 4); D.setPf({ pl: null }); assert.strictEqual(P.cur(), 2); D.setPf({ pl: 9 }); assert.strictEqual(P.cur(), 2);
+  // a letter is known by heart with nine in ten from level 3 up and the path sung in three keys in a row
+  assert.strictEqual(P.heard('A'), false); onDay(5); round(3, 1); assert.strictEqual(P.heard('A'), true); assert.strictEqual(P.known('A'), false);
+  ['C','G','D'].forEach(k => rateP('pA:A', 3, k)); assert.strictEqual(P.known('A'), true); assert.strictEqual(P.known('B'), false);
+  // the tip of a swap says where the two wheels part; the ear map comes from the same data
+  assert.ok(/mesma roda em começos diferentes/.test(P.tip('A', 'E')) && /mesma roda em começos diferentes/.test(P.tip('E', 'A')));
+  assert.ok(/miolo trocado: 6 4 na letra C, 4 6 na letra D/.test(P.tip('C', 'D')));
+  assert.ok(/dois primeiros acordes \(1 4\)\. No 3º acorde, a letra B vai para o 5 e a letra D, para o 6/.test(P.tip('B', 'D')));
+  assert.ok(/começam no 6\. No 2º acorde, a letra E vai para o 4 e a letra F, para o 1/.test(P.tip('E', 'F')));
+  assert.ok(/letra A começa no 1 \(casa maior\); a letra F, no 6 \(casa menor\)/.test(P.tip('A', 'F')));
+  P.LET.forEach(x => P.LET.forEach(y => { if (x !== y) assert.ok(P.tip(x.id, y.id).length > 20); }));
+  P.TRICKY.forEach(pr => pr.split('|').forEach(id => assert.ok(P.BY[id])));
+  const map = P.mapHtml(); assert.ok(/B ou D/.test(map) && /o 3º acorde decide: 5 é B; 6 é D/.test(map)); assert.strictEqual(map.split('<tr>').length - 1, 6, 'the header and five ways to start');
+});
+t('progressões: no braço, a terça oitavada, as pentas e a grade letra × tom', () => {
+  const pcAt = (si, f) => (T.STR[si].m + f) % 12;
+  T.KEYS.forEach(k => [1,4,5,6].forEach(d => {
+    const p = P.pos(k, d); assert.strictEqual(pcAt(0, p.f), T.deg(k, d).pc); assert.ok(p.f >= 0 && p.f <= 11); assert.strictEqual(p.minor, d === 6);
+    assert.strictEqual(p.g, p.f + (d === 6 ? 0 : 1)); assert.strictEqual(T.STR[3].m + p.g - (T.STR[0].m + p.f), d === 6 ? 15 : 16, 'the third of the chord, an octave up');
+  }));
+  // in Dó: Dó 8 and 9, Sol 3 and 4, Lám 5 and 5, Fá 1 and 2
+  assert.deepStrictEqual([1,5,6,4].map(d => { const p = P.pos(T.KBY.C, d); return [p.f, p.g]; }), [[8,9],[3,4],[5,5],[1,2]]);
+  // no two chords of a key share a place on the Mi string or on the Sol string
+  T.KEYS.forEach(k => { const ps = [1,4,5,6].map(d => P.pos(k, d)); assert.strictEqual(new Set(ps.map(p => p.f)).size, 4); assert.strictEqual(new Set(ps.map(p => p.g)).size, 4); });
+  for (let pc = 0; pc < 12; pc++) [false, true].forEach(mn => {
+    const ps = P.penta(pc, mn), fs = ps.map(p => p[1]), ms = ps.map(p => T.STR[p[0]].m + p[1]);
+    assert.strictEqual(ps.length, 8); assert.strictEqual(new Set(ps.map(p => p[0] + ':' + p[1])).size, 8);
+    ps.forEach(p => { assert.ok(p[1] >= 0 && p[1] <= 14 && p[0] >= 0 && p[0] <= 3); assert.strictEqual(pcAt(p[0], p[1]), (pc + P.PIV[p[2]]) % 12, pc + ' ' + mn + ' ' + p.join(':')); });
+    assert.deepStrictEqual(Array.from(new Set(ps.map(p => p[2]))).sort(), (mn ? ['1','b3','4','5','b7'] : ['1','2','3','5','6']).sort());
+    // two notes on each string, going up, in a box of four frets, from the root on the Mi string
+    [0,1,2,3].forEach(si => assert.strictEqual(ps.filter(p => p[0] === si).length, 2)); assert.ok(Math.max.apply(null, fs) - Math.min.apply(null, fs) <= 3);
+    assert.deepStrictEqual(ps[0].slice(0, 1).concat(ps[0][2]), [0, '1']); ms.forEach((x, i) => { if (i) assert.ok(x > ms[i - 1]); });
+    // the third on the Sol string is the octave third of the lesson
+    const th = ps.find(p => p[0] === 3 && (p[2] === '3' || p[2] === 'b3')); assert.strictEqual(th[1], ps[0][1] + (mn ? 0 : 1));
+  });
+  // turning the keys: by fifths; the keys that came out leave the front of the line
+  reset(); onDay(0);
+  assert.deepStrictEqual(P.turnKeys('A', 6).map(k => k.id), ['C','G','D','A','E','B']); assert.strictEqual(P.turnLetter(), 'A'); assert.strictEqual(P.turned('A'), false);
+  tick(); P.rateMany(P.turnKeys('A', 6).map((k, i) => ['pG:A:' + k.id, i === 2 ? 1 : 3]));
+  const q = D.get(); assert.strictEqual(q.st['pG:A:C'].r, 3); assert.strictEqual(q.st['pG:A:D'].r, 1); assert.strictEqual(q.log.filter(e => /^pG:A:/.test(e[1])).length, 6);
+  assert.deepStrictEqual(q.log.filter(e => e[1] === 'pG:A:D')[0].slice(2), [0, 0, 'r1']); assert.deepStrictEqual(q.log.filter(e => e[1] === 'pG:A:C')[0].slice(2), [1, 0, 'r3']);
+  assert.deepStrictEqual(P.turnKeys('A', 6).map(k => k.id), ['F#','Db','Ab','Eb','Bb','F'], 'the six keys not played yet');
+  assert.strictEqual(P.turnLetter(), 'B', 'the letter with the fewest keys that came out');
+  tick(); P.rateMany(P.turnKeys('A', 6).map(k => ['pG:A:' + k.id, 2]));
+  assert.deepStrictEqual(P.turnKeys('A', 3).map(k => k.id), ['D','F#','Db'], 'the key that got stuck comes back first; the order is still the one of the fifths');
+  assert.strictEqual(P.turned('A'), false); tick(); P.rateMany([['pG:A:D', 2]]); assert.strictEqual(P.turned('A'), true); assert.strictEqual(D.get().st['pG:A:D'].n, 2);
+});
+t('progressões: a base de músicas, os dois selos e as âncoras', () => {
+  const L = QD.pbase, M = QD.mods.musicas, X = QD.mods.saidas, NP = { 'Dó':0, 'Ré':2, 'Mi':4, 'Fá':5, 'Sol':7, 'Lá':9, 'Si':11 };
+  const pcOf = nm => { const m = /^(Dó|Ré|Mi|Fá|Sol|Lá|Si)(#|b)?$/.exec(nm); assert.ok(m, 'nota: ' + nm); return T.mod(NP[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0), 12); };
+  const of = id => L.filter(s => s.L === id);
+  assert.strictEqual(L.length, 162); assert.strictEqual(new Set(L.map(s => s.id)).size, L.length);
+  // at least ten songs for each letter, the ones that fit first; three anchors for each letter, all of them songs that fit
+  assert.deepStrictEqual(P.LET.map(l => of(l.id).length), [29, 32, 31, 16, 24, 22]); assert.deepStrictEqual(P.LET.map(l => of(l.id).filter(s => s.tp === 0).length), [17, 17, 17, 10, 14, 6]); assert.strictEqual(of('X').length, 8);
+  P.LET.forEach(l => { const tps = of(l.id).map(s => s.tp); assert.ok(tps.length >= 10); assert.deepStrictEqual(tps, tps.slice().sort()); const an = P.anchors(l.id); assert.strictEqual(an.length, 3, l.id); assert.ok(an.every(s => s.tp === 0)); });
+  assert.deepStrictEqual(P.LET.map(l => P.anchorTxt(l.id)), ['No Woman, No Cry · Será · With or Without You', 'Monte Castelo · Asa Branca · Stir It Up', 'Stand by Me · Every Breath You Take · Pintura Íntima',
+    'Se · More Than a Feeling · She Drives Me Crazy', 'Zombie · À Sua Maneira · Otherside', 'Árvore · Canção Noturna · Avisa']);
+  L.forEach(s => {
+    assert.ok(/^[a-fx]-[a-z0-9-]+$/.test(s.id) && s.id.charAt(0) === s.L.toLowerCase(), s.id); assert.ok(s.L === 'X' ? s.tp === 3 : (P.BY[s.L] && s.tp >= 0 && s.tp <= 2), s.id);
+    assert.ok(T.KBY[s.k], s.id); assert.ok(s.casa === 1 || s.casa === 6, s.id); assert.ok(s.t && s.by && s.est && s.onde && s.g && s.conf, s.id); assert.ok(P.FAM.some(f => f[0] && f[0] === s.fam), s.id);
+    assert.ok(/^[CGASN]*$/.test(s.mk), s.id); assert.ok(/^https:\/\/[a-z.-]+\/[^\s]+$/.test(s.u), s.id); assert.ok(!/[\u2013\u2014]/.test(JSON.stringify(s)), s.id);
+    // the chords and the frets on the Mi string are written out in the file: here they are checked against the theory of the app
+    const k = T.KBY[s.k], toks = s.g.split(/\s+/), names = s.a.split(/\s+/), frets = s.c.split(/\s+/); assert.strictEqual(names.length, toks.length, s.id); assert.strictEqual(frets.length, toks.length, s.id);
+    toks.forEach((tok, i) => {
+      if (tok === '|'){ assert.strictEqual(names[i], '|'); assert.strictEqual(frets[i], '|'); return; }
+      const c = M.chord(tok); assert.ok(c, s.id + ' ' + tok); const e = X.evs(k, [c], 0)[0], m = /^([^m\/]+)(m)?(?:\/(.+))?$/.exec(names[i]); assert.ok(m, s.id + ' ' + names[i]);
+      assert.strictEqual(pcOf(m[1]), e.pc, s.id + ' ' + tok); assert.strictEqual(!!m[2], e.q === 'm', s.id + ' ' + tok); if (c.b) assert.strictEqual(pcOf(m[3]), e.b, s.id + ' ' + tok); else assert.ok(!m[3], s.id);
+      assert.strictEqual(+frets[i], T.fretOf(0, e.pc, 0), s.id + ' ' + tok);
+    });
+    // how the key is said: the 1 of the square, or its 6 when the song rests there. One song opens on the 6 made major.
+    const tm = /^(.+?)(m)?$/.exec(s.tom); assert.strictEqual(pcOf(tm[1]), T.deg(k, s.casa).pc, s.id); if (s.id !== 'f-geracao-coca-cola') assert.strictEqual(!!tm[2], s.casa === 6, s.id);
+    // a song that fits is the wheel of its letter: whole, without its repeated end, or as one of its halves
+    if (s.tp === 0){ const d = P.txt(P.BY[s.L]); assert.ok(d.indexOf(s.g) === 0 || s.g.split(' | ').indexOf(d) >= 0, s.id + ' ' + s.g); assert.strictEqual(s.casa, P.BY[s.L].h, s.id); }
+    const sp = P.songSpec(s); assert.ok(sp.beats > 0 && sp.chords.length >= 3 && sp.chords.every(c => c.q && c.pc >= 0 && c.pc < 12), s.id);
+  });
+  // two seals: "conferida" is only what has an answer key checked on the recording; everything else is "pela cifra"
+  const ver = L.filter(s => s.v); assert.deepStrictEqual(ver.map(s => s.app).sort(), QD.songs.map(sg => sg.id).sort());
+  ver.forEach(s => { const sg = QD.songs.find(x => x.id === s.app); assert.strictEqual(s.k, sg.k, s.id); assert.strictEqual(s.casa, sg.home, s.id); assert.strictEqual(s.yt, sg.yt); assert.ok(s.vg && s.vg === sg.src.g); });
+  L.filter(s => !s.v).forEach(s => assert.ok(!s.yt && !s.vg && !s.app, s.id));
+  // the wheel of the letter in the key of the song; a variation plays its own degrees, a bar each, with the bass that the chord asks for
+  const wy = L.find(s => s.id === 'a-with-or-without-you'), sw = P.songSpec(wy); assert.deepStrictEqual(sw.chords.map(c => c.pc), [2,9,11,7,2,9,11,7]);
+  const eva = L.find(s => s.id === 'a-eva'), se = P.songSpec(eva); assert.strictEqual(eva.g, '1 5/7 6 6/5 4 4/3 2m 5'); assert.strictEqual(se.chords.length, 8); assert.strictEqual(se.beats, 32); assert.strictEqual(se.chords[1].b, T.deg(T.KBY[eva.k], 7).pc);
+  const lb = L.find(s => s.id === 'b-la-bamba'), sl = P.songSpec(lb); assert.strictEqual(sl.chords.length, 8, 'a short variation plays twice'); assert.deepStrictEqual(sl.chords.slice(0, 4).map(c => c.d), [1,4,5,4]);
+  // the song of the day: an anchor of an open letter first; then the favourites; then the lowest rating. The songs left out are respected.
+  reset(); onDay(0);
+  for (let i = 0; i < 40; i++){ const s = P.pickSong(); assert.ok(s.mk.indexOf('N') >= 0 && (s.L === 'A' || s.L === 'B') && s.tp === 0); }
+  const an = P.anchors('A').concat(P.anchors('B')).map(s => s.id); assert.strictEqual(P.pickSong(an.slice(1)).id, an[0]);
+  an.forEach(id => rateP('pM:' + id, 3)); for (let i = 0; i < 40; i++){ const s = P.pickSong(); assert.ok(s.mk.indexOf('G') >= 0 && s.mk.indexOf('N') < 0 && (s.L === 'A' || s.L === 'B')); }
+  L.filter(s => s.tp === 0 && (s.L === 'A' || s.L === 'B')).forEach(s => rateP('pM:' + s.id, s.id === 'b-asa-branca' ? 1 : 3)); assert.strictEqual(P.pickSong().id, 'b-asa-branca'); assert.notStrictEqual(P.pickSong(['b-asa-branca']).id, 'b-asa-branca');
+});
+t('progressões: módulos, registro próprio e curso de ouvido', () => {
+  assert.deepStrictEqual(QD.porder, ['ppasseio','pouvir','pcantar','pletra','pditado','pmm','pfund','ppenta','pgirar','pmusica']);
+  reset(); onDay(0);
+  QD.porder.forEach(id => {
+    const m = QD.mods[id]; assert.strictEqual(m.sp, 'p'); assert.ok(m.n && m.sub && typeof m.status === 'function' && typeof m.status() === 'string' && m.status().length > 3, id);
+    assert.ok((typeof m.sem === 'function') !== (typeof m.com === 'function'), id + ': by ear or with the bass, never both'); assert.ok(m.free && m.free[m.sem ? 'sem' : 'com'] > 0, id); assert.ok(QD.order.indexOf(id) < 0, id);
+  });
+  assert.deepStrictEqual(QD.porder.filter(id => QD.mods[id].sem), ['ppasseio','pouvir','pcantar','pletra','pditado','pmm']);
+  // the square keeps its own list, sessions and panel
+  assert.deepStrictEqual(QD.order, SQ8); Object.keys(QD.plans).forEach(p => QD.plans[p].forEach(b => assert.ok(SQ8.indexOf(b[0]) >= 0)));
+  // nothing of this trail enters the spaced repetition of the square: the answers stay in the log, and every id starts with p
+  ansP(1, 'A', 'A'); rateP('pS:A', 3, 'C'); tick(); D.grade('p:g:A', true, 500, '1564', true); tick(); D.grade('p:m:M', false, 500, 'm', true); tick(); D.grade('p:t:C', true, 500, null, true);
+  assert.deepStrictEqual(Object.keys(D.get().it), []); assert.strictEqual(D.dueCount(), 0); assert.ok(D.get().log.length === 5 && D.get().log.every(e => e[1].charAt(0) === 'p'));
+  // the status lines read the same record
+  assert.ok(/1 passeio · o próximo é em Sol/.test(QD.mods.ppasseio.status()), QD.mods.ppasseio.status()); assert.ok(/^1 de 6 letras · hoje: B/.test(QD.mods.pouvir.status()), QD.mods.pouvir.status());
+  assert.ok(/Nível 1 de 5 · 100% nas últimas 1/.test(QD.mods.pletra.status()), QD.mods.pletra.status()); assert.ok(/100% nas últimas 1/.test(QD.mods.pditado.status())); assert.ok(/0% nas últimas 1/.test(QD.mods.pmm.status()));
+  // the ear course: five lessons in order; a lesson is closed when it passes 90%
+  assert.strictEqual(P.BEATO.length, 5); assert.strictEqual(new Set(P.BEATO.map(x => x.id)).size, 5); P.BEATO.forEach(x => assert.ok(x.n && x.ch && x.why && /^section\/\d+\//.test(x.u), x.id));
+  assert.strictEqual(P.beatoNext().id, 'tri'); rateP('pB:tri', 2); assert.strictEqual(P.beatoNext().id, 'tri'); rateP('pB:tri', 3); assert.strictEqual(P.beatoNext().id, 'p1');
+  P.BEATO.forEach(x => rateP('pB:' + x.id, 3)); assert.strictEqual(P.beatoNext(), null);
+  // the questions for the teacher fit the doubts list (240 characters) and have no long dashes
+  assert.strictEqual(new Set(P.DV).size, P.DV.length); P.DV.forEach(x => assert.ok(x.length > 20 && x.length <= 240 && !/[\u2013\u2014]/.test(x)));
+  clock = null;
 });
 console.log('\n' + n + ' grupos de teste passaram.');

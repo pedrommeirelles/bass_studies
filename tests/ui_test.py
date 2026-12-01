@@ -1,6 +1,7 @@
 """Teste de interface da aba Quadrado em navegador sem janela.
 Rodar na raiz do repositório: python3 tests/ui_test.py   (precisa de playwright com chromium)
-Percorre as sessões, todos os níveis de ouvido, o tom menor, as saídas do quadrado, a forma e a previsão, a maratona e as músicas reais, o painel, as dúvidas, as outras abas, o áudio e a mescla de dados."""
+Percorre as sessões, todos os níveis de ouvido, o tom menor, as saídas do quadrado, a forma e a previsão, a maratona e as músicas reais, o painel, as dúvidas,
+a trilha das progressões (sessões, treinos de som, passos com o baixo, base de músicas, curso de ouvido e painel), as outras abas, o áudio e a mescla de dados."""
 import http.server, json, os, re, socketserver, sys, threading
 from playwright.sync_api import sync_playwright
 
@@ -9,6 +10,8 @@ SHOTS = os.environ.get('QD_SHOTS', '')
 PORT = 8765
 # Free round of one module: first-child is "Sem baixo", last-child is "Com baixo".
 MOD = '.qd-mod[data-m="%s"] .qd-mod-b button:%s-child'
+# Free round of one training of the progressions trail: each row has a single button.
+PM = '.qd-mod[data-m="%s"] .qd-mod-b button'
 # Forma e previsão only opens the answer when the music has stopped by itself: the test makes the song this fast and listens.
 FAST = 1200
 OPEN = '.qd-pad .qd-k:not([disabled])'
@@ -742,6 +745,328 @@ def main():
         shot(page, 'painel')
         assert page.evaluate(fits), 'o painel transborda no celular'
 
+        # Progressões: a segunda trilha da aba, com o seletor no alto. O quadrado fica como estava: a mesma tela, as mesmas sessões, o mesmo painel.
+        SQ = r"""(() => { const q = BS.S.data.quad, ps = Array.from(document.querySelectorAll('#qd-root p')).map(p => p.textContent);
+          return { ses: q.ses.filter(s => !s.sp).length, it: Object.keys(q.it).length, top: ps[1], weeks: document.querySelector('#qd-root .qd-weeks').textContent, count: ps.filter(x => /registradas?, \d+ min no total/.test(x))[0] }; })()"""
+        sq_before = page.evaluate(SQ)
+        assert sq_before['count'] and 'Última sessão' in sq_before['top'], sq_before
+        assert page.evaluate("Array.from(document.querySelectorAll('.qd-space [data-sp]')).map(b => b.dataset.sp + b.getAttribute('aria-pressed'))") == ['qtrue', 'pfalse']
+        page.click('.qd-space [data-sp="p"]')
+        assert title(page) == 'Progressões' and page.evaluate(fits), 'a tela inicial das progressões transborda no celular'
+        assert page.evaluate("Array.from(document.querySelectorAll('.qd-pmods .qd-mod')).map(e => e.dataset.m)") == ['ppasseio', 'pouvir', 'pcantar', 'pletra', 'pditado', 'pmm', 'pfund', 'ppenta', 'pgirar', 'pmusica']
+        assert page.evaluate("Array.from(document.querySelectorAll('.qd-pmods .qd-bh')).map(e => e.textContent)") == ['De ouvido, sem o baixo', 'Com o baixo na mão']
+        assert page.evaluate("Array.from(document.querySelectorAll('.qd-let')).map(e => e.dataset.l + ' ' + e.querySelector('.qd-stat').textContent)") == ['A nova, entra hoje', 'B nova, entra hoje', 'C abre depois da B', 'D abre depois da C', 'E abre depois da D', 'F abre depois da E']
+        assert 'ouvir e cantar as letras A e B' in page.inner_text('.qd-today') and 'Letras nas perguntas: A, B.' in page.inner_text('.qd-today')
+        # As âncoras de cada letra abrem a gravação: o vídeo conferido, quando há, ou uma busca pela música.
+        anc = page.evaluate("Array.from(document.querySelectorAll('.qd-let .qd-anc a')).map(a => a.textContent + ' ' + a.href)")
+        assert len(anc) == 18 and anc[0] == 'No Woman, No Cry https://www.youtube.com/results?search_query=No%20Woman%2C%20No%20Cry%20Bob%20Marley' and anc[6] == 'Stand by Me https://www.youtube.com/watch?v=z5i9vT8wGY8', anc
+        shot(page, 'prog-home')
+        # A escolha da trilha fica no aparelho: recarregar a página volta nas progressões.
+        page.reload(wait_until='domcontentloaded')
+        assert title(page) == 'Progressões'
+
+        # Sessão de ouvido do primeiro dia: o passeio, ouvir e cantar A e B (duas rodadas de cada) e dez perguntas em pares.
+        page.click('.qd-big:first-child')
+        assert page.evaluate("[QD.cur.type, QD.cur.id]") == ['study', 'p:t:C']
+        assert page.evaluate("Array.from(document.querySelectorAll('.qd-tour .qd-tr')).map(r => r.dataset.l).join('')") == 'ABCDEF'
+        # Depois da contagem, a letra A acende junto com o primeiro compasso.
+        page.wait_for_selector('.qd-tr.now span.now', timeout=10000)
+        assert page.evaluate("document.querySelector('.qd-tr.now').dataset.l + document.querySelector('.qd-tr.now span.now').textContent") == 'A1'
+        shot(page, 'prog-passeio')
+        seen = run_until_done(page)
+        assert seen == {'study': 1, 'rate': 4, 'pick': 10}, seen
+        txt = page.inner_text('#qd-root')
+        assert 'Passeio pelas seis: 1 de 1 ouvido até o fim' in txt and 'Ouvir e cantar: 3 de 4 com esforço ou fluente' in txt and 'Que letra é?: 8 de 10 certas' in txt, txt
+        q = page.evaluate("JSON.parse(JSON.stringify(BS.S.data.quad))")
+        ses = q['ses'][-1]
+        assert ses.get('sp') == 'p' and ses['mode'] == 'sem' and 'up' not in ses and [(x['m'], x['n'], x['ok']) for x in ses['res']] == [('ppasseio', 1, 1), ('pouvir', 4, 3), ('pletra', 10, 8)], ses
+        assert [(e[1], e[4]) for e in q['log'] if e[1].startswith('pS:')] == [('pS:A', 'r3 C'), ('pS:A', 'r3 G'), ('pS:B', 'r1 C'), ('pS:B', 'r3 G')]
+        pq = [e for e in q['log'] if e[1].startswith('p:q:')]
+        assert len(pq) == 10 and all(e[1] in ('p:q:1:A', 'p:q:1:B') and e[4] in ('A', 'B') for e in pq) and sum(1 for e in pq if not e[2]) == 2, pq
+        assert all((e[4] == e[1][-1]) == bool(e[2]) for e in pq), 'a resposta guardada é a letra marcada'
+        assert not any(k.startswith('p') for k in q['it']), 'as progressões não entram na repetição espaçada do quadrado'
+        page.click('.qd-back')
+        assert title(page) == 'Progressões'
+        # As duas letras do dia foram ouvidas e cantadas: o resto do dia é revisão. A tabela de trocas mostra as duas erradas fora da diagonal.
+        assert 'Hoje é revisão: cantar a letra A antes de ouvir' in page.inner_text('.qd-today') and 'Última sessão' in page.inner_text('.qd-today')
+        assert page.evaluate("['.qd-sc', '.qd-sc.bad', '.qd-sc.ok'].map(c => Array.from(document.querySelectorAll('.qd-sw ' + c)).reduce((s, e) => s + (c === '.qd-sc' ? 1 : +e.textContent), 0))") == [36, 2, 8]
+
+        # Errar em "Que letra é?" traz as duas rodas em seguida, no mesmo tom, com a dica do par e as âncoras de cada uma.
+        page.click(PM % 'pletra')
+        cur = page.evaluate("QD.cur.ans")
+        other = 'B' if cur == 'A' else 'A'
+        page.click('.qd-opts [data-a="%s"]' % other)
+        assert 'bad' in page.evaluate("document.querySelector('.qd-fb').className")
+        assert 'Era a letra %s; você marcou a %s. As duas começam no 1. No 2º acorde' % (cur, other) in page.inner_text('.qd-fb'), page.inner_text('.qd-fb')
+        assert page.evaluate("Array.from(document.querySelectorAll('.qd-tour .qd-tr')).map(r => r.dataset.l)") == [cur, other]
+        assert page.evaluate("document.querySelectorAll('.qd-tour .qd-tr small').length") == 2, 'cada roda vem com as suas âncoras'
+        page.wait_for_selector('.qd-tr.now span.now', timeout=10000)
+        assert page.evaluate("document.querySelector('.qd-tr.now').dataset.l") == cur, 'primeiro toca a roda que tocou'
+        assert page.evaluate(fits), 'a comparação das duas rodas transborda no celular'
+        shot(page, 'prog-troca')
+        page.click('.qd-next')
+        assert page.evaluate("!document.querySelector('.qd-fb')")
+        page.click('.qd-exit')
+
+        # No dia seguinte entra uma letra nova, a C: só ela é ouvida e cantada, em três tons, e passa a valer nas perguntas.
+        page.evaluate("BS.commit(d => { d.quad.log.forEach(e => { if (e[1].charAt(0) === 'p') e[0] -= 86400000; }); }); QD.home();")
+        assert 'ouvir e cantar a letra C' in page.inner_text('.qd-today')
+        assert page.evaluate("QD.P.plan('sem').map(b => b[0] + b[2])") == ['ppasseio1', 'pouvir3', 'pletra10']
+        page.click(PM % 'pouvir')
+        assert page.evaluate("QD.cur.id") == 'pS:C'
+        assert page.evaluate("Array.from(document.querySelectorAll('.qd-lbar [data-l]')).map(b => b.dataset.l + b.getAttribute('aria-pressed'))") == ['Afalse', 'Bfalse', 'Ctrue']
+        page.wait_for_function("document.querySelector('.qd-phase').textContent.indexOf('Volta 1 de 5: com o baixo') === 0", timeout=10000)
+        assert page.evaluate("document.querySelector('.qd-slot.now b').textContent") == 'Dó'
+        shot(page, 'prog-ouvir')
+        # A barra de letras troca a letra da rodada.
+        page.click('.qd-lbar [data-l="B"]')
+        assert page.evaluate("QD.cur.id") == 'pS:B'
+        page.click('.qd-lbar [data-l="C"]')
+        assert page.evaluate("QD.cur.id") == 'pS:C'
+        assert run_until_done(page) == {'rate': 3}
+        page.click('.qd-back')
+        assert [e[4] for e in page.evaluate("BS.S.data.quad.log") if e[1] == 'pS:C'] == ['r3 C', 'r3 G', 'r3 D']
+        assert 'Letras nas perguntas: A, B, C.' in page.inner_text('.qd-today') and 'Hoje é revisão' in page.inner_text('.qd-today')
+
+        # Cantar antes de ouvir: a cadência, uma volta só com a bateria para cantar e a base para conferir. Três tons seguidos fecham a letra.
+        page.click(PM % 'pcantar')
+        assert page.evaluate("QD.cur.id") == 'pA:A'
+        page.wait_for_function("document.querySelector('.qd-phase').textContent === 'Cadência: 1 4 5 1.'", timeout=10000)
+        assert page.evaluate("document.querySelectorAll('.qd-slot.now').length") == 0
+        page.wait_for_function("document.querySelector('.qd-phase').textContent === 'Sua vez: cante sem apoio.'", timeout=20000)
+        assert page.evaluate("document.querySelectorAll('.qd-slot.now').length") == 1
+        assert run_until_done(page) == {'rate': 3}
+        page.click('.qd-back')
+        assert [e[4] for e in page.evaluate("BS.S.data.quad.log") if e[1] == 'pA:A'] == ['r3 C', 'r3 G', 'r3 D']
+        assert page.evaluate("QD.P.sung('A')") is True and 'Em três tons seguidos: A' in page.inner_text('.qd-mod[data-m="pcantar"] .qd-stat')
+
+        # Que letra é?: os cinco níveis, cada um com o seu registro. No primeiro, duas opções; depois, as letras abertas.
+        for lv in range(page.evaluate("QD.mods.pletra.levels.length")):
+            page.evaluate("QD.D.setPf({ pl: %d }); QD.home();" % lv)
+            page.click(PM % 'pletra')
+            assert page.evaluate("document.querySelector('.qd-sel').value") == str(lv)
+            assert page.evaluate("QD.cur.id").startswith('p:q:%d:' % (lv + 1))
+            assert page.evaluate("document.querySelectorAll('.qd-opts .qd-opt').length") == (2 if lv == 0 else 3), 'nível %d' % (lv + 1)
+            assert page.evaluate(fits), 'que letra é, nível %d, transborda' % (lv + 1)
+            assert run_until_done(page) == {'pick': 10}
+            page.click('.qd-back')
+        assert set(i.split(':')[2] for i in log_ids(page, 'p:q:')) == {'1', '2', '3', '4', '5'}
+        # Trocar de nível no meio da rodada refaz a pergunta no nível novo e guarda a escolha.
+        page.evaluate("QD.D.setPf({ pl: null }); QD.home();")
+        page.click(PM % 'pletra')
+        page.select_option('.qd-sel', '2')
+        assert page.evaluate("QD.cur.id").startswith('p:q:3:') and page.evaluate("BS.S.data.quad.pf.pl") == 2
+        page.click('.qd-exit')
+        page.evaluate("QD.D.setPf({ pl: null }); QD.home();")
+
+        # Ditado de graus: os quatro graus no teclado em T; a correção diz que letra era.
+        page.click(PM % 'pditado')
+        want, letter = page.evaluate("QD.cur.ans"), page.evaluate("QD.cur.id").split(':')[2]
+        for d in want:
+            page.click('.qd-pad [data-d="%d"]' % d)
+        assert 'é a letra %s' % letter in page.inner_text('.qd-fb') and page.evaluate(fits)
+        page.click('.qd-next')
+        assert run_until_done(page) == {'fnN': 5}
+        assert 'Ditado de graus: 5 de 6 certas' in page.inner_text('#qd-root')
+        page.click('.qd-back')
+        dg = [e for e in page.evaluate("BS.S.data.quad.log") if e[1].startswith('p:g:')]
+        assert len(dg) == 6 and all(len(e[4]) == 4 for e in dg) and sum(1 for e in dg if not e[2]) == 1, dg
+
+        # Maior ou menor: um acorde solto, depois a fundamental com a terça oitavada no baixo. A correção mostra as duas casas no braço.
+        page.click(PM % 'pmm')
+        assert 'Um acorde solto' in page.inner_text('.qd-q')
+        a = page.evaluate("QD.cur.ans")
+        page.click('.qd-opts [data-a="%s"]' % a)
+        assert page.evaluate("document.querySelectorAll('.qd-host .qd-neck .fr.nt').length") == 2
+        assert ('uma casa à frente' if a == 'M' else 'a mesma casa') in page.inner_text('.qd-host') and 'Ouvir no baixo' in page.inner_text('.qd-host')
+        assert page.evaluate(fits)
+        page.click('.qd-next')
+        assert 'No baixo: a fundamental' in page.inner_text('.qd-q')
+        assert run_until_done(page) == {'pick': 9}
+        page.click('.qd-back')
+        assert len(log_ids(page, 'p:m:')) == 10 and set(log_ids(page, 'p:m:')) <= {'p:m:M', 'p:m:m'}
+
+        # Com o baixo. Fundamentais e terças oitavadas: a roda inteira na corda Mi, da casa 0 à 12, com a terça de cada acorde na corda Sol.
+        page.click(PM % 'pfund')
+        assert page.evaluate("QD.cur.id") == 'pF:A'
+        MARKS = """(() => { const out = []; Array.from(document.querySelectorAll('.qd-n13 .qd-neck > *')).forEach((c, i) => { if (c.classList.contains('nt')) out.push([Math.floor(i / 14) - 1, i % 14 - 1, c.textContent]); }); return out; })()"""
+        assert page.evaluate(MARKS) == [[0, 1, '4'], [0, 3, '5'], [0, 5, '6'], [0, 8, '1'], [3, 2, '3'], [3, 4, '3'], [3, 5, 'b3'], [3, 9, '3']], page.evaluate(MARKS)
+        assert page.evaluate("document.querySelectorAll('.qd-host .t-tbl tr').length") == 5 and 'casa 5, a mesma' in page.inner_text('.qd-host .t-tbl') and 'casa 9, uma à frente' in page.inner_text('.qd-host .t-tbl')
+        assert page.evaluate(fits), 'o braço da casa 0 à 12 transborda no celular'
+        assert page.evaluate("(() => { const w = document.querySelector('.qd-n13'); return w.scrollWidth <= w.clientWidth + 1; })()"), 'as treze casas precisam caber sem rolar para o lado'
+        shot(page, 'prog-fund')
+        # A base começa sem baixo; ligar o baixo serve para conferir.
+        assert page.evaluate("document.querySelector('.qd-bb').getAttribute('aria-pressed')") == 'false'
+        page.click('.qd-play')
+        page.click('.qd-bb')
+        assert 'ligado' in page.inner_text('.qd-bb') and page.evaluate("QD.A.playing()")
+        page.click('.qd-play')
+        assert not page.evaluate("QD.A.playing()")
+        # A letra B tem três acordes diferentes: três fundamentais e três terças.
+        page.click('.qd-lbar [data-l="B"]')
+        assert page.evaluate("QD.cur.id") == 'pF:B' and page.evaluate("document.querySelectorAll('.qd-n13 .fr.nt').length") == 6
+        page.click('.qd-lbar [data-l="A"]')
+        assert run_until_done(page) == {'rate': 1}
+        page.click('.qd-back')
+        assert [e[4] for e in page.evaluate("BS.S.data.quad.log") if e[1] == 'pF:A'] == ['r3 C']
+
+        # Uma penta por acorde: quatro desenhos lado a lado, com a fundamental e os graus de cada penta.
+        page.click(PM % 'ppenta')
+        assert page.evaluate("QD.cur.id") == 'pP:A'
+        boxes = page.evaluate("Array.from(document.querySelectorAll('.qd-pb')).map(b => [b.dataset.d, b.querySelectorAll('.fr.nt').length, b.querySelector('.small').textContent])")
+        assert boxes == [['1', 8, '1 Dó penta maior'], ['5', 8, '5 Sol penta maior'], ['6', 8, '6 Lám penta menor'], ['4', 8, '4 Fá penta maior']], boxes
+        assert page.evaluate(fits) and page.evaluate("Array.from(document.querySelectorAll('.qd-pb .fb-wrap')).every(w => w.scrollWidth <= w.clientWidth + 1)"), 'os quatro desenhos precisam caber lado a lado'
+        shot(page, 'prog-penta')
+        page.click('.qd-lbar [data-l="B"]')
+        assert page.evaluate("document.querySelectorAll('.qd-pb').length") == 3
+        assert run_until_done(page) == {'rate': 1}
+        page.click('.qd-back')
+        assert page.evaluate("BS.S.data.quad.st['pP:B'].r") == 3
+
+        # Girar os tons: doze tons de quinta em quinta numa passagem só. Um toque avalia a passagem; o tom marcado fica como travado.
+        page.click(PM % 'pgirar')
+        keys = page.evaluate("Array.from(document.querySelectorAll('.qd-keys .qd-kc')).map(b => b.dataset.k)")
+        assert keys == ['C', 'G', 'D', 'A', 'E', 'B', 'F#', 'Db', 'Ab', 'Eb', 'Bb', 'F'] and page.evaluate("QD.cur.keys") == keys
+        assert page.evaluate("QD.cur.id") == 'pG:A' and 'Dó maior' in page.inner_text('.qd-now') and 'a seguir: Sol' in page.inner_text('.qd-now')
+        assert page.evaluate("Array.from(document.querySelectorAll('.qd-slot b')).map(b => b.textContent)") == ['Dócasa 8', 'Solcasa 3', 'Lámcasa 5', 'Fácasa 1']
+        page.click('.qd-ord [data-o="s"]')
+        assert sorted(page.evaluate("QD.cur.keys")) == sorted(keys)
+        page.click('.qd-ord [data-o="q"]')
+        assert page.evaluate("QD.cur.keys") == keys
+        assert page.evaluate(fits), 'girar os tons transborda no celular'
+        shot(page, 'prog-girar')
+        page.click('.qd-keys [data-k="D"]')
+        page.click('.qd-rate [data-r="3"]')
+        assert title(page) == 'Rodada registrada' and 'Girar os tons: 11 de 12 tons com esforço ou fluente' in page.inner_text('#qd-root')
+        page.click('.qd-back')
+        st = page.evaluate("BS.S.data.quad.st")
+        assert st['pG:A:D']['r'] == 1 and all(st['pG:A:' + k]['r'] == 3 for k in keys if k != 'D')
+        assert page.evaluate("['.gc', '.gc.p3', '.gc.p1'].map(c => document.querySelectorAll('.qd-lk ' + c).length)") == [72, 11, 1]
+        assert '12 de 72 casas' in page.inner_text('.qd-mod[data-m="pgirar"] .qd-stat')
+
+        # Na música: uma âncora das letras abertas. O tom e os acordes ficam fechados até a casa ser procurada de ouvido.
+        page.click(PM % 'pmusica')
+        sg = page.evaluate("QD.pbase.find(s => s.id === QD.cur.song)")
+        assert sg['tp'] == 0 and 'N' in sg['mk'] and sg['L'] in 'ABC', sg
+        assert page.evaluate("document.querySelectorAll('.qd-reveal .qd-sg').length") == 0 and 'Tom:' not in page.inner_text('.qd-host')
+        page.click('.qd-show')
+        assert 'Tom: ' + sg['tom'] in page.inner_text('.qd-reveal') and sg['a'] in page.inner_text('.qd-reveal') and page.evaluate(fits)
+        page.click('.qd-other')
+        other_song = page.evaluate("QD.cur.song")
+        assert other_song != sg['id'] and page.evaluate("document.querySelectorAll('.qd-reveal .qd-sg').length") == 0
+        page.click('.qd-rate [data-r="2"]')
+        assert title(page) == 'Rodada registrada'
+        page.click('.qd-back')
+        assert page.evaluate("BS.S.data.quad.st['pM:%s'].r" % other_song) == 2 and '1 música tocada junto' in page.inner_text('.qd-mod[data-m="pmusica"] .qd-stat')
+
+        # Sessão com baixo, em pé: quatro passos, um toque em cada. A sessão guarda a trilha e a correia.
+        page.click('.qd-up')
+        assert page.evaluate("document.querySelector('.qd-up').getAttribute('aria-pressed')") == 'true'
+        # A letra da sessão é a que tem menos coisa feita com o baixo: aqui a C ou, se a música tocada era dela, a B. Os quatro passos ficam nela.
+        sl = page.evaluate("QD.P.bassLetter()")
+        assert sl == ('B' if page.evaluate("QD.pbase.find(s => s.id === '%s').L" % other_song) == 'C' else 'C') and 'letra ' + sl in page.inner_text('.qd-big:last-child')
+        n_log = len(page.evaluate("BS.S.data.quad.log"))
+        page.click('.qd-big:last-child')
+        assert page.evaluate("QD.cur.id") == 'pF:' + sl and page.evaluate("QD.P.sesL()") == sl
+        assert run_until_done(page) == {'rate': 4}
+        ses = page.evaluate("BS.S.data.quad.ses.slice(-1)[0]")
+        assert ses['sp'] == 'p' and ses['up'] == 1 and ses['L'] == sl and ses['mode'] == 'com' and [(x['m'], x['n']) for x in ses['res']] == [('pfund', 1), ('ppenta', 1), ('pgirar', 6), ('pmusica', 1)], ses
+        ids = [e[1] for e in page.evaluate("BS.S.data.quad.log")[n_log:]]
+        assert ids[:2] == ['pF:' + sl, 'pP:' + sl] and ids[2:8] == ['pG:%s:%s' % (sl, k) for k in keys[:6]] and len(ids) == 9, ids
+        assert page.evaluate("QD.pbase.find(s => 'pM:' + s.id === '%s').L" % ids[8]) == sl
+        page.click('.qd-back')
+        assert page.evaluate("QD.P.sesL()") is None
+        assert 'Última sessão em pé' in page.inner_text('#qd-root')
+
+        # Base de músicas: fechada até abrir; por letra, com filtro de estilo e de gosto; os dois selos; um toque avalia.
+        assert page.evaluate("document.querySelector('.qd-base').open") is False and '154 por letra e 8 para caçar' in page.inner_text('.qd-base > summary')
+        page.click('.qd-base > summary')
+        assert page.evaluate("Array.from(document.querySelectorAll('.qd-bl [data-l]')).map(b => b.dataset.l).join('')") == 'ABCDEFX'
+        LIST = "[document.querySelectorAll('.qd-song').length, Array.from(document.querySelectorAll('.qd-base .qd-bh')).map(e => e.textContent)]"
+        assert page.evaluate(LIST) == [29, ['Encaixam', 'Mesma roda, outro começo', 'Variações']]
+        page.click('.qd-bf [data-f="reggae"]')
+        n_reg = page.evaluate("document.querySelectorAll('.qd-song').length")
+        assert 0 < n_reg < 29 and page.evaluate("document.querySelector('.qd-base').open") is True, 'a base continua aberta depois de filtrar'
+        page.click('.qd-fav')
+        assert 0 < page.evaluate("document.querySelectorAll('.qd-song').length") <= n_reg
+        page.click('.qd-fav')
+        page.click('.qd-bf [data-f=""]')
+        # Uma música que já tem gabarito conferido na gravação: o selo, o vídeo ouvido e o que se ouviu nele.
+        WY = '.qd-song[data-s="a-with-or-without-you"]'
+        page.click(WY + ' > summary')
+        card = page.inner_text(WY + ' .qd-sg')
+        assert 'conferida na gravação' in card and 'Tom: Ré' in card and 'Ré Lá Sim Sol' in card and '10 5 7 3' in card and 'Na gravação: vídeo oficial' in card, card
+        assert page.evaluate("Array.from(document.querySelectorAll('%s .qd-sg a')).map(a => a.textContent + ' ' + a.href)" % WY) == ['Ver a cifra https://www.cifraclub.com.br/u2/with-or-without-you/', 'Abrir no YouTube https://www.youtube.com/watch?v=ujNeHIo7oTE']
+        assert page.evaluate(fits), 'a ficha de uma música transborda no celular'
+        # A roda da letra no tom da música toca e para no mesmo botão.
+        page.click(WY + ' .qd-play')
+        assert page.evaluate("QD.A.playing()")
+        page.click(WY + ' .qd-play')
+        assert not page.evaluate("QD.A.playing()")
+        # Avaliar deixa a música aberta e pinta a marca da lista.
+        page.click(WY + ' .qd-rate [data-r="3"]')
+        assert page.evaluate("document.querySelector('%s').open && document.querySelector('.qd-base').open" % WY) is True
+        assert page.evaluate("document.querySelector('%s summary .gc').className.trim()" % WY) == 'gc p3'
+        # Uma música lida só na cifra, com a casa no 6.
+        page.click('.qd-bl [data-l="F"]')
+        page.click('.qd-song[data-s="f-arvore"] > summary')
+        card = page.inner_text('.qd-song[data-s="f-arvore"] .qd-sg')
+        assert 'pela cifra' in card and 'a casa é o 6 do quadrado' in card and 'Leitura: aula; a cifra diverge' in card and 'ainda não foram ouvidos na gravação' in card and 'Procurar no YouTube' in card, card
+        # As músicas para caçar ficam numa lista à parte. Cada lista cabe no celular, e cada uma das fichas também.
+        page.click('.qd-bl [data-l="X"]')
+        assert page.evaluate(LIST) == [8, ['Fora das seis letras']]
+        for l in 'ABCDEFX':
+            page.click('.qd-bl [data-l="%s"]' % l)
+            assert page.evaluate(fits), 'a lista da letra %s transborda no celular' % l
+        wide = page.evaluate("""(() => { const host = document.querySelector('.qd-base .qd-rules-b'), bad = []; QD.pbase.forEach(s => { const c = QD.P.songCard(s, () => {}); host.appendChild(c);
+          if (document.documentElement.scrollWidth > window.innerWidth + 1) bad.push(s.id); c.remove(); }); return bad; })()""")
+        assert wide == [], wide
+        page.click('.qd-bl [data-l="A"]')
+        shot(page, 'prog-base')
+
+        # Beato de hoje: a lição da vez, o link e um toque. Passar de 90% fecha a lição e traz a seguinte.
+        assert 'Triads: Major and Minor' in page.inner_text('.qd-beato') and page.evaluate("document.querySelector('.qd-bt').href") == 'https://app.beatoeartraining.com/section/3/'
+        page.click('.qd-beato .qd-rate [data-r="1"]')
+        assert 'Triads: Major and Minor' in page.inner_text('.qd-beato') and 'só ouvi' in page.inner_text('.qd-beato')
+        page.click('.qd-beato .qd-rate [data-r="3"]')
+        assert 'Tonal Progressions: Progressions #1' in page.inner_text('.qd-beato') and '1 de 5 lições fechadas' in page.inner_text('.qd-beato')
+        assert page.evaluate("document.querySelector('.qd-bt').href") == 'https://app.beatoeartraining.com/section/5/52/listen/'
+        assert page.evaluate("[BS.S.data.quad.st['pB:tri'].r, BS.S.data.quad.st['pB:tri'].n]") == [3, 2]
+
+        # Mapa de ouvido, painel e regras da aula.
+        page.click('.qd-map > summary')
+        assert page.evaluate("document.querySelectorAll('.qd-map tr').length") == 6 and 'B ou D' in page.inner_text('.qd-map') and 'o 3º acorde decide: 5 é B; 6 é D' in page.inner_text('.qd-map')
+        rows = page.evaluate("Array.from(document.querySelectorAll('.qd-ppanel .t-tbl tr')).map(r => r.textContent)")
+        assert len(rows) == 9 and rows[1].startswith('A 1 5 6 4') and rows[7].startswith('Ditado de graus') and rows[8].startswith('Maior ou menor') and all('%' in r for r in rows[1:4] + rows[7:]), rows
+        assert 'sem respostas' in rows[4] and 'sem respostas' in rows[6], 'as letras que ainda não abriram não têm resposta'
+        assert page.evaluate("document.querySelectorAll('.qd-ppanel .qd-weeks .qd-wk').length") >= 1
+        ptxt = page.inner_text('.qd-ppanel')
+        assert 'Músicas tocadas junto: A' in ptxt and 'Em pé, com a correia: 1.' in ptxt and 'Major and Minor (passei de 90%)' in ptxt and 'Grade letra × tom, com o baixo: 18 de 72' in ptxt, ptxt
+        RULES = '#qd-root > details.qd-rules:last-child'
+        page.click(RULES + ' > summary')
+        assert 'Regras da aula de 01/12' in page.inner_text(RULES + ' > summary') and page.evaluate("Array.from(document.querySelectorAll('%s table')).map(t => t.rows.length)" % RULES) == [7, 13]
+        assert page.evaluate(fits), 'o painel e as regras das progressões transbordam no celular'
+        shot(page, 'prog-painel')
+        # As dúvidas são as mesmas nas duas trilhas. As que esta trilha deixou para o professor entram na lista com um toque.
+        page.fill('.qd-inp', 'A letra F fecha no 5 ou no 4?')
+        page.keyboard.press('Enter')
+        assert title(page) == 'Progressões' and 'A letra F fecha no 5 ou no 4?' in page.inner_text('#qd-root')
+        assert 'Dúvidas que esta trilha deixou: 7' in page.inner_text('.qd-dvs > summary')
+        page.click('.qd-dvs > summary')
+        first = page.evaluate("document.querySelector('.qd-dvs .qd-dv-x').textContent")
+        page.click('.qd-dvs .qd-dva')
+        assert page.evaluate("BS.S.data.quad.dv.filter(d => d.x === %s).length" % json.dumps(first)) == 1
+        assert 'Dúvidas que esta trilha deixou: 6' in page.inner_text('.qd-dvs > summary') and page.evaluate("document.querySelector('.qd-dvs').open") is True
+        assert page.evaluate("document.querySelectorAll('.qd-dvs .qd-dva').length") == 6 and page.evaluate(fits)
+
+        # De volta ao quadrado: as sessões, a evolução por semana e os itens para rever são os de antes. Nada das progressões entra na conta.
+        page.click('.qd-space [data-sp="q"]')
+        assert title(page) == 'Quadrado mágico' and 'A letra F fecha no 5 ou no 4?' in page.inner_text('#qd-root') and not page.evaluate("!!document.querySelector('.qd-dvs')")
+        assert page.evaluate(SQ) == sq_before, (page.evaluate(SQ), sq_before)
+        assert page.evaluate("BS.S.data.quad.ses.filter(s => s.sp === 'p').length") >= 12
+        page.reload(wait_until='domcontentloaded')
+        assert title(page) == 'Quadrado mágico'
+
         # As outras abas continuam funcionando.
         for tab in ['hoje', 'teoria', 'mapa', 'teste', 'bases', 'regras', 'quadrado']:
             page.click('nav.tabs [data-tab="%s"]' % tab)
@@ -763,6 +1088,8 @@ def main():
           specs.xl7 = X.spec(T.KBY['F#'], X.by.l7.items[0], { loop: true }); specs.xped = X.spec(T.KBY.Bb, X.by.ped.items[2], { loop: true }); specs.xdim = X.spec(T.KBY.B, X.by.dim.items[0], { loop: true, bass: false });
           const F = QD.mods.forma, fs = F.gen({ k: T.KBY.A, form: 'AABA' }); specs.fsong = F.spec(fs, { end: true }); specs.fseg = F.spec(fs, { from: 8, to: 13 }); specs.floop = F.spec(F.gen({ k: T.KBY.Eb, form: 'AAB' }), { loop: true, bass: false });
           const U7 = QD.mods.musicas; specs.uloop = F.spec(U7.song(T.KBY.Ab, 3), { loop: true, bass: false }); specs.ubass = F.spec(U7.song(T.KBY.B, 1), { loop: true });
+          const P = QD.P, C = T.KBY.C; specs.pw = P.spec(T.KBY.G, P.BY.E); specs.pcad = P.spec(T.KBY.Ab, P.BY.D, { cad: true, nb: true }); specs.pnk = P.spec(T.KBY.Bb, P.BY.F, { cad: true, nk: true }); specs.psing = P.sing(C, P.BY.A);
+          specs.pbef = P.before(T.KBY.E, P.BY.C); specs.pduo = P.duo(C, P.BY.B, P.BY.D); specs.pturn = P.turn(P.BY.A, [C, T.KBY.G], { bass: true }); specs.pten = P.tenth(7, true); specs.psong = P.songSpec(QD.pbase.find(s => s.id === 'a-eva'));
           for (const name of Object.keys(specs)) { const sp = specs[name]; const spb = 60 / sp.bpm; const off = new OfflineAudioContext(1, Math.ceil(44100 * (sp.beats * spb + 1.5)), 44100);
             const bus = off.createGain(); bus.connect(off.destination); const bb = off.createGain(); bb.gain.value = sp.bass ? 1 : 0; bb.connect(bus);
             BS.TA.ctx = off; A.sched(sp, 0.05, spb, { bus, bbus: bb, timers: [], stopped: false });
@@ -772,6 +1099,30 @@ def main():
           BS.TA.ctx = real.ctx; return out; })()""")
         for name, r in audio.items():
             assert r['bad'] == 0 and 0.02 < r['peak'] < 1.6 and r['rms'] > 0.003, (name, r)
+
+        # As marcas de áudio das progressões, ouvidas só na voz do baixo: nb tira o baixo da roda, nk tira os acordes e deixa o baixo,
+        # bv põe notas escolhidas na voz do baixo; bg é o ganho do baixo quando ele vem na frente.
+        flags = page.evaluate("""(async () => { const T = QD.T, A = QD.A, P = QD.P, real = BS.TA.ctx, keys0 = BS.taKeys; let nkeys = 0; BS.taKeys = function(){ nkeys++; return keys0.apply(this, arguments); };
+          const bassOnly = async sp => { const spb = 60 / sp.bpm, off = new OfflineAudioContext(1, Math.ceil(44100 * (sp.beats * spb + 1.5)), 44100), bus = off.createGain(), bb = off.createGain(); bb.connect(off.destination);
+            BS.TA.ctx = off; nkeys = 0; A.sched(sp, 0.05, spb, { bus, bbus: bb, timers: [], stopped: false }); const d = (await off.startRendering()).getChannelData(0); let sum = 0; for (let i = 0; i < d.length; i++) sum += d[i] * d[i];
+            return { rms: +Math.sqrt(sum / d.length).toFixed(4), keys: nkeys }; };
+          const C = T.KBY.C, LA = P.BY.A, out = { full: await bassOnly(P.spec(C, LA)), nb: await bassOnly(P.spec(C, LA, { nb: true })), nk: await bassOnly(P.spec(C, LA, { nk: true })), bv: await bassOnly(P.tenth(0, false)) };
+          BS.TA.ctx = real; BS.taKeys = keys0;
+          const p = A.play(P.spec(C, LA, { bg: 1.5 })); out.bg = p.bbus.gain.value; A.setBass(false); out.off = p.sp.bass; A.stop(); return out; })()""")
+        assert flags['full']['rms'] > 0.003 and flags['full']['keys'] > 0, flags
+        assert flags['nb']['rms'] < 0.0005 and flags['nb']['keys'] == flags['full']['keys'], flags
+        assert flags['nk']['keys'] == 0 and flags['nk']['rms'] > 0.003, flags
+        assert flags['bv']['rms'] > 0.003 and flags['bv']['keys'] == 0, flags
+        assert flags['bg'] == 1.5 and flags['off'] == 0, flags
+        # Base comprida é agendada um trecho por vez: o passeio começa com os nós de uma roda só, e o trecho seguinte entra sozinho, na hora.
+        long = page.evaluate("""(async () => { const P = QD.P, A = QD.A, T = QD.T, proto = AudioContext.prototype, old = {}; let n = 0;
+          ['createOscillator', 'createGain', 'createBiquadFilter', 'createBufferSource'].forEach(f => { old[f] = proto[f]; proto[f] = function(){ n++; return old[f].apply(this, arguments); }; });
+          const count = sp => { n = 0; A.play(sp); A.stop(); return n; }, out = { tour: count(P.tour(T.KBY.C)), whole: count(Object.assign(P.tour(T.KBY.C), { chunk: 0 })), song: count(QD.mods.forma.spec(QD.mods.forma.gen({ k: T.KBY.A, form: 'AABA' }), { end: true })) };
+          Object.keys(old).forEach(f => { proto[f] = old[f]; });
+          const seen = []; A.play(Object.assign(P.turn(P.BY.A, [T.KBY.C, T.KBY.G, T.KBY.D]), { bpm: 960 }), { onChord: c => { if (seen.indexOf(c.ki) < 0) seen.push(c.ki); } });
+          await new Promise(r => setTimeout(r, 8000)); out.keys = seen; out.playing = A.playing(); A.stop(); return out; })()""")
+        assert long['tour'] * 4 < long['whole'] and long['tour'] <= long['song'], long
+        assert long['keys'] == [0, 1, 2] and long['playing'] is False, long
 
         b.close()
     srv.shutdown()
