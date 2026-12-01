@@ -866,6 +866,8 @@ t('progressões: a base de músicas, os dois selos e as âncoras', () => {
       assert.strictEqual(pcOf(m[1]), e.pc, s.id + ' ' + tok); assert.strictEqual(!!m[2], e.q === 'm', s.id + ' ' + tok); if (c.b) assert.strictEqual(pcOf(m[3]), e.b, s.id + ' ' + tok); else assert.ok(!m[3], s.id);
       assert.strictEqual(+frets[i], T.fretOf(0, e.pc, 0), s.id + ' ' + tok);
     });
+    // the same two fields, as the app itself would write them. One song is charted in Solb: its chords stay in flats, with k in Fá#.
+    const wr = P.written(k, s.g); assert.strictEqual(s.c, wr.c, s.id); if (s.id !== 'f-nao-deixe-o-mar-te-engolir') assert.strictEqual(s.a, wr.a, s.id);
     // how the key is said: the 1 of the square, or its 6 when the song rests there. One song opens on the 6 made major.
     const tm = /^(.+?)(m)?$/.exec(s.tom); assert.strictEqual(pcOf(tm[1]), T.deg(k, s.casa).pc, s.id); if (s.id !== 'f-geracao-coca-cola') assert.strictEqual(!!tm[2], s.casa === 6, s.id);
     // a song that fits is the wheel of its letter: whole, without its repeated end, or as one of its halves

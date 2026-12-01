@@ -178,6 +178,12 @@ P.tip = function(a, b){
   if (x.d[n - 1] === y.d[n - 1] && x.d.slice().sort().join('') === y.d.slice().sort().join('')) return 'Os mesmos quatro acordes, com o miolo trocado: ' + x.d.slice(1, n - 1).join(' ') + ' na letra ' + a + ', ' + y.d.slice(1, n - 1).join(' ') + ' na letra ' + b + '.';
   return (i === 1 ? 'As duas começam no ' + x.d[0] + '.' : 'Iguais nos ' + ['', '', 'dois', 'três'][i] + ' primeiros acordes (' + x.d.slice(0, i).join(' ') + ').') + ' No ' + (i + 1) + 'º acorde, a letra ' + a + ' vai para o ' + x.d[i] + ' e a letra ' + b + ', para o ' + y.d[i] + '.';
 };
+// The chords and the frets on the Mi string of a row of degrees in a key, as p-base.js writes them out (a and c).
+P.written = function(k, g){
+  const M = QD.mods.musicas, X = QD.mods.saidas, a = [], c = [];
+  g.split(/\s+/).forEach(tok => { if (tok === '|'){ a.push('|'); c.push('|'); return; } const ch = M.chord(tok); a.push(X.names(k, { bars:[[ch]] })[0]); c.push(String(T.fretOf(0, X.evs(k, [ch], 0)[0].pc, 0))); });
+  return { a: a.join(' '), c: c.join(' ') };
+};
 // Songs that anchor a letter (marked N in the base).
 P.anchors = id => (QD.pbase || []).filter(s => s.L === id && s.mk.indexOf('N') >= 0);
 P.anchorTxt = id => P.anchors(id).map(s => s.t).join(' · ');

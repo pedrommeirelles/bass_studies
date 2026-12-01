@@ -318,7 +318,8 @@ O tom gravado é sempre o do quadrado: `pS:E` com `r3 C` é a letra E em Lá men
 - **O que ela garante e o que não:** a leitura em graus vem da cifra. Cifra não diz quanto dura cada acorde nem garante o tom da gravação.
 - **Dois selos:** "pela cifra" e "conferida". Só é conferida a música que passou pela regra da seção 8.7 (cifra de fonte confiável e tom ouvido na gravação). Há dois jeitos de marcar: `app:'id'`, quando o gabarito dela está em `songs.js` (o vídeo e o que se ouviu nele vêm de lá), ou `v:1` com `yt` (o vídeo ouvido) e `vg` (o que se ouviu), na própria linha. Hoje são as sete de `songs.js`.
 - **Âncoras:** três por letra, todas músicas que encaixam. Das 18, três estão conferidas (With or Without You, Stand by Me e Zombie).
-- **Acordes e casas por extenso:** `a` e `c` vêm escritos na linha. Quem mudar `k` ou `g` reescreve os dois. O teste de lógica confere as 162 linhas contra a teoria do app (`QD.mods.musicas.chord` e `QD.mods.saidas.evs`): fundamental, maior ou menor, baixo depois da barra e casa na corda Mi.
+- **Acordes e casas por extenso:** `a` e `c` vêm escritos na linha. Quem mudar `k` ou `g` reescreve os dois: `QD.P.written(k, g)` devolve `{ a, c }` como o arquivo escreve. O teste de lógica confere as 162 linhas contra a teoria do app (`QD.mods.musicas.chord` e `QD.mods.saidas.evs`): fundamental, maior ou menor, baixo depois da barra e casa na corda Mi. Uma música vem cifrada em Solb: os acordes dela ficam em bemóis, com `k` em Fá#.
+- **Música nova:** uma linha em `p-base.js`, no grupo da letra e do tipo (`tp`), com `id` formado pela letra e pelo título (`a-sera`). O `id` não muda depois de publicado: é ele que guarda a avaliação (`pM:`).
 
 ### 10.8 Tela inicial e ganchos de teste
 

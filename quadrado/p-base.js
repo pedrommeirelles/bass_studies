@@ -6,7 +6,8 @@
    muda: o que a variação troca; fora: o que sai do quadrado; mk: C muito conhecida, G do gosto de quem estuda, A citada na aula, S do set da banda, N âncora da letra.
    Dois selos. "Pela cifra": só a cifra foi lida. "Conferida": o tom e a roda também foram ouvidos na gravação. Uma música fica conferida
    de dois jeitos: com app (o gabarito dela está em songs.js) ou com v:1, yt (o vídeo ouvido) e vg (o que se ouviu nele).
-   Os acordes e as casas vêm escritos por extenso: quem mudar k ou g de uma linha precisa reescrever a e c. O teste confere os dois nas rodas simples. */
+   Os acordes e as casas vêm escritos por extenso: quem mudar k ou g de uma linha reescreve a e c. QD.P.written(k, g) devolve os dois,
+   e o teste de lógica confere todas as linhas. Uma música vem cifrada em Solb: os acordes dela ficam em bemóis, com k em Fá#. */
 (function(){
 'use strict';
 const QD = window.QD;
