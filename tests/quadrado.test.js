@@ -848,12 +848,12 @@ t('progressões: a base de músicas, os dois selos e as âncoras', () => {
   const L = QD.pbase, M = QD.mods.musicas, X = QD.mods.saidas, NP = { 'Dó':0, 'Ré':2, 'Mi':4, 'Fá':5, 'Sol':7, 'Lá':9, 'Si':11 };
   const pcOf = nm => { const m = /^(Dó|Ré|Mi|Fá|Sol|Lá|Si)(#|b)?$/.exec(nm); assert.ok(m, 'nota: ' + nm); return T.mod(NP[m[1]] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0), 12); };
   const of = id => L.filter(s => s.L === id);
-  assert.strictEqual(L.length, 162); assert.strictEqual(new Set(L.map(s => s.id)).size, L.length);
+  assert.strictEqual(L.length, 180); assert.strictEqual(new Set(L.map(s => s.id)).size, L.length);
   // at least ten songs for each letter, the ones that fit first; three anchors for each letter, all of them songs that fit
-  assert.deepStrictEqual(P.LET.map(l => of(l.id).length), [29, 32, 31, 16, 24, 22]); assert.deepStrictEqual(P.LET.map(l => of(l.id).filter(s => s.tp === 0).length), [17, 17, 17, 10, 14, 6]); assert.strictEqual(of('X').length, 8);
+  assert.deepStrictEqual(P.LET.map(l => of(l.id).length), [29, 44, 35, 16, 24, 22]); assert.deepStrictEqual(P.LET.map(l => of(l.id).filter(s => s.tp === 0).length), [17, 20, 19, 10, 14, 6]); assert.strictEqual(of('X').length, 10);
   P.LET.forEach(l => { const tps = of(l.id).map(s => s.tp); assert.ok(tps.length >= 10); assert.deepStrictEqual(tps, tps.slice().sort()); const an = P.anchors(l.id); assert.strictEqual(an.length, 3, l.id); assert.ok(an.every(s => s.tp === 0)); });
   assert.deepStrictEqual(P.LET.map(l => P.anchorTxt(l.id)), ['No Woman, No Cry · Será · With or Without You', 'Monte Castelo · Asa Branca · Stir It Up', 'Stand by Me · Every Breath You Take · Pintura Íntima',
-    'Se · More Than a Feeling · She Drives Me Crazy', 'Zombie · À Sua Maneira · Otherside', 'Árvore · Canção Noturna · Avisa']);
+    'Se · More Than a Feeling · She Drives Me Crazy', 'Zombie · À Sua Maneira · Otherside', 'Árvore · Avisa · Mystify']);
   L.forEach(s => {
     assert.ok(/^[a-fx]-[a-z0-9-]+$/.test(s.id) && s.id.charAt(0) === s.L.toLowerCase(), s.id); assert.ok(s.L === 'X' ? s.tp === 3 : (P.BY[s.L] && s.tp >= 0 && s.tp <= 2), s.id);
     assert.ok(T.KBY[s.k], s.id); assert.ok(s.casa === 1 || s.casa === 6, s.id); assert.ok(s.t && s.by && s.est && s.onde && s.g && s.conf, s.id); assert.ok(P.FAM.some(f => f[0] && f[0] === s.fam), s.id);

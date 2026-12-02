@@ -763,7 +763,10 @@ def main():
         assert 'ouvir e cantar as letras A e B' in page.inner_text('.qd-today') and 'Letras nas perguntas: A, B.' in page.inner_text('.qd-today')
         # As âncoras de cada letra abrem a gravação: o vídeo conferido, quando há, ou uma busca pela música.
         anc = page.evaluate("Array.from(document.querySelectorAll('.qd-let .qd-anc a')).map(a => a.textContent + ' ' + a.href)")
-        assert len(anc) == 18 and anc[0] == 'No Woman, No Cry https://www.youtube.com/results?search_query=No%20Woman%2C%20No%20Cry%20Bob%20Marley' and anc[6] == 'Stand by Me https://www.youtube.com/watch?v=z5i9vT8wGY8', anc
+        assert len(anc) == 18 and anc[0] == 'No Woman, No Cry https://www.youtube.com/watch?v=IT8XvzIfi4U' and anc[6] == 'Stand by Me https://www.youtube.com/watch?v=z5i9vT8wGY8', anc
+        assert anc[15:] == ['Árvore https://www.youtube.com/watch?v=g8sfJKBYNMA', 'Avisa https://www.youtube.com/watch?v=r6IBRHzt2RI', 'Mystify https://www.youtube.com/watch?v=26ELh7P2ZtA'], anc
+        # Só uma âncora segue sem vídeo conferido: a busca fica no lugar dele.
+        assert [a for a in anc if 'results?search_query=' in a] == ['Asa Branca https://www.youtube.com/results?search_query=Asa%20Branca%20Luiz%20Gonzaga'], anc
         shot(page, 'prog-home')
         # A aba aberta fica guardada no aparelho: recarregar a página volta nas progressões.
         page.reload(wait_until='domcontentloaded')
@@ -983,7 +986,7 @@ def main():
         assert 'Última sessão em pé' in page.inner_text('#qd-root')
 
         # Base de músicas: fechada até abrir; por letra, com filtro de estilo e de gosto; os dois selos; um toque avalia.
-        assert page.evaluate("document.querySelector('.qd-base').open") is False and '154 por letra e 8 para caçar' in page.inner_text('.qd-base > summary')
+        assert page.evaluate("document.querySelector('.qd-base').open") is False and '170 por letra e 10 para caçar' in page.inner_text('.qd-base > summary')
         page.click('.qd-base > summary')
         assert page.evaluate("Array.from(document.querySelectorAll('.qd-bl [data-l]')).map(b => b.dataset.l).join('')") == 'ABCDEFX'
         LIST = "[document.querySelectorAll('.qd-song').length, Array.from(document.querySelectorAll('.qd-base .qd-bh')).map(e => e.textContent)]"
@@ -1011,14 +1014,22 @@ def main():
         page.click(WY + ' .qd-rate [data-r="3"]')
         assert page.evaluate("document.querySelector('%s').open && document.querySelector('.qd-base').open" % WY) is True
         assert page.evaluate("document.querySelector('%s summary .gc').className.trim()" % WY) == 'gc p3'
-        # Uma música lida só na cifra, com a casa no 6.
+        # Uma música conferida no vídeo, sem gabarito no módulo Músicas: o selo, o que se ouviu e o vídeo ouvido. A casa é o 6.
         page.click('.qd-bl [data-l="F"]')
-        page.click('.qd-song[data-s="f-arvore"] > summary')
-        card = page.inner_text('.qd-song[data-s="f-arvore"] .qd-sg')
-        assert 'pela cifra' in card and 'a casa é o 6 do quadrado' in card and 'Leitura: aula; a cifra diverge' in card and 'ainda não foram ouvidos na gravação' in card and 'Procurar no YouTube' in card, card
+        AR = '.qd-song[data-s="f-arvore"]'
+        page.click(AR + ' > summary')
+        card = page.inner_text(AR + ' .qd-sg')
+        assert 'conferida na gravação' in card and 'a casa é o 6 do quadrado' in card and 'Leitura: aula + cifra.' in card and 'Na gravação: áudio oficial, Lá menor' in card and 'ainda não foram ouvidos' not in card, card
+        assert page.evaluate("Array.from(document.querySelectorAll('%s .qd-sg a')).map(a => a.textContent + ' ' + a.href)" % AR) == ['Ver a cifra https://www.cifraclub.com.br/edson-gomes/arvore/', 'Abrir no YouTube https://www.youtube.com/watch?v=g8sfJKBYNMA']
+        assert page.evaluate(fits), 'a ficha de uma música conferida no vídeo transborda no celular'
+        # Uma música lida só na cifra, com a casa no 6.
+        CN = '.qd-song[data-s="f-cancao-noturna"]'
+        page.click(CN + ' > summary')
+        card = page.inner_text(CN + ' .qd-sg')
+        assert 'pela cifra' in card and 'a casa é o 6 do quadrado' in card and 'Leitura: cifra.' in card and 'ainda não foram ouvidos na gravação' in card and 'Procurar no YouTube' in card, card
         # As músicas para caçar ficam numa lista à parte. Cada lista cabe no celular, e cada uma das fichas também.
         page.click('.qd-bl [data-l="X"]')
-        assert page.evaluate(LIST) == [8, ['Fora das seis letras']]
+        assert page.evaluate(LIST) == [10, ['Fora das seis letras']]
         for l in 'ABCDEFX':
             page.click('.qd-bl [data-l="%s"]' % l)
             assert page.evaluate(fits), 'a lista da letra %s transborda no celular' % l
