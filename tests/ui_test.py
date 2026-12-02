@@ -986,7 +986,7 @@ def main():
         assert 'Última sessão em pé' in page.inner_text('#qd-root')
 
         # Base de músicas: fechada até abrir; por letra, com filtro de estilo e de gosto; os dois selos; um toque avalia.
-        assert page.evaluate("document.querySelector('.qd-base').open") is False and '170 por letra e 10 para caçar' in page.inner_text('.qd-base > summary')
+        assert page.evaluate("document.querySelector('.qd-base').open") is False and '169 por letra e 10 para caçar' in page.inner_text('.qd-base > summary')
         page.click('.qd-base > summary')
         assert page.evaluate("Array.from(document.querySelectorAll('.qd-bl [data-l]')).map(b => b.dataset.l).join('')") == 'ABCDEFX'
         LIST = "[document.querySelectorAll('.qd-song').length, Array.from(document.querySelectorAll('.qd-base .qd-bh')).map(e => e.textContent)]"
